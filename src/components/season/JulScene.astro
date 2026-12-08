@@ -1,0 +1,500 @@
+---
+/**
+ * A hand-drawn Scandinavian winter village for the homepage during the season.
+ * Visitors light the Advent candles and the windows, click the sky for falling
+ * stars (fireworks after Christmas) and the snow for a flurry, nudge the straw
+ * goat and change the lights on the tree. Everything is drawn in SVG here.
+ */
+import { adventSundays, newYear, pine, seeded, sketch } from "../../lib/season.ts";
+import type { Lang } from "../../lib/i18n.ts";
+
+interface Props { lang: Lang }
+const en = Astro.props.lang === "en";
+const christmasYear = newYear - 1;
+
+const T = en
+  ? {
+      heading: "Christmas at PulsAnalys",
+      text: "Thank you for this year. We wish you and your colleagues a very merry Christmas and a happy New Year.",
+      countdown: "", // filled in by the script
+      hintXmas: "Light the candles, click the windows, the sky and the snow.",
+      hintNy: "Click the sky for fireworks, and light the windows.",
+      candles: "Light the Advent candles",
+      candle: (n: number) => `Advent candle ${n}`,
+      scene: "Drawing of a snowy village at night with red cottages, a straw goat and a Christmas tree",
+      days: ["day", "days"],
+    }
+  : {
+      heading: "Jul hos PulsAnalys",
+      text: "Tack för året som gått. Vi önskar dig och dina kollegor en riktigt god jul och ett gott nytt år.",
+      countdown: "",
+      hintXmas: "Tänd ljusen, klicka i fönstren, på himlen och i snön.",
+      hintNy: "Klicka på himlen för nyårsfyrverkerier, och tänd i fönstren.",
+      candles: "Tänd adventsljusen",
+      candle: (n: number) => `Adventsljus ${n}`,
+      scene: "Teckning av en snöig by i kvällsljus med röda stugor, en julbock och en julgran",
+      days: ["dag", "dagar"],
+    };
+
+const rnd = seeded(1224);
+const W = 1200, H = 460;
+
+// Stars in the sky, kept clear of the moon.
+const stars = Array.from({ length: 80 }, () => {
+  let x = rnd() * W, y = 10 + rnd() * 250;
+  if (Math.hypot(x - 1050, y - 88) < 70) x = (x + 400) % W;
+  return { x: +x.toFixed(1), y: +y.toFixed(1), r: +(0.5 + rnd() * 1.3).toFixed(2), d: +(rnd() * 6).toFixed(2), t: +(2.5 + rnd() * 4).toFixed(2) };
+});
+const sparkles = [[160, 70], [610, 46], [760, 150], [330, 200], [930, 40], [1150, 200]].map(([x, y], i) => ({ x, y, s: 4 + (i % 3) * 1.6, d: i * 0.9 }));
+
+// Far forest along the ridge.
+const ridge = (x: number) => 292 - 14 * Math.sin(x / 190) - 8 * Math.sin(x / 73 + 1);
+const farPines: string[] = [];
+for (let x = 6; x < W; x += 13 + rnd() * 22) {
+  if (rnd() < 0.18) continue;
+  farPines.push(pine(x, ridge(x) + 6, 16 + rnd() * 30, rnd, 3));
+}
+const farHill = `M0 ${ridge(0)} ` + Array.from({ length: 25 }, (_, i) => { const x = (i + 1) * 50; return `L${x} ${ridge(x).toFixed(1)}`; }).join(" ") + ` L${W} ${H} L0 ${H} Z`;
+
+const midSnow = `M0 362 C 180 336, 360 352, 560 344 S 900 330, ${W} 352 L${W} ${H} L0 ${H} Z`;
+const nearSnow = `M0 404 C 170 394, 330 414, 520 405 S 860 396, 1010 409 S 1150 399, ${W} 405 L${W} ${H} L0 ${H} Z`;
+const shade = [
+  "M40 428 C 120 422, 190 430, 260 426", "M560 436 C 640 430, 720 438, 800 433",
+  "M980 444 C 1040 440, 1100 446, 1170 441", "M320 448 C 380 444, 440 450, 500 446",
+];
+const midPines = [
+  pine(250, 360, 54, rnd, 4), pine(285, 358, 40, rnd, 3), pine(1110, 356, 62, rnd, 4), pine(1150, 358, 44, rnd, 3), pine(660, 346, 34, rnd, 3),
+];
+
+// A window: frame, glass, cross bars and a little snow on the sill.
+type Win = { id: string; x: number; y: number; w: number; h: number; lit: boolean; motif?: "star" | "candles" | "plant" };
+const win = (o: Win) => o;
+const houseA = { x: 400, base: 392, w: 200, top: 300 };
+const houseB = { x: 700, base: 398, w: 132, top: 330 };
+const houseC = { x: 96, base: 374, w: 116, top: 318 };
+const windows: Win[] = [
+  win({ id: "a1", x: 418, y: 320, w: 42, h: 46, lit: true, motif: "star" }),
+  win({ id: "a2", x: 528, y: 320, w: 46, h: 46, lit: true, motif: "candles" }),
+  win({ id: "b1", x: 716, y: 346, w: 30, h: 32, lit: false, motif: "plant" }),
+  win({ id: "b2", x: 786, y: 346, w: 30, h: 32, lit: true }),
+  win({ id: "c1", x: 112, y: 334, w: 26, h: 28, lit: true }),
+  win({ id: "c2", x: 170, y: 334, w: 26, h: 28, lit: false }),
+];
+
+const body = (h: { x: number; base: number; w: number; top: number }) =>
+  sketch([[h.x, h.top], [h.x + h.w, h.top], [h.x + h.w, h.base], [h.x, h.base]], rnd, 1.1);
+const roof = (h: { x: number; w: number; top: number }, rise: number, over = 12) =>
+  sketch([[h.x - over, h.top + 1], [h.x + h.w + over, h.top + 1], [h.x + h.w - 14, h.top - rise], [h.x + 14, h.top - rise]], rnd, 1.3);
+const roofSnow = (h: { x: number; w: number; top: number }, rise: number, over = 12) => {
+  const l = h.x - over - 3, r = h.x + h.w + over + 3, y = h.top - rise - 6;
+  let d = `M${h.x + 10} ${y} Q${(l + r) / 2} ${y - 7} ${h.x + h.w - 10} ${y}`;
+  d += ` L${r} ${h.top - 3}`;
+  const drips = Math.round((r - l) / 22);
+  for (let i = 0; i <= drips; i++) {
+    const x = r - (i * (r - l)) / drips;
+    const dy = i % 2 ? 9 + rnd() * 5 : 3 + rnd() * 3;
+    d += ` Q${(x + 5).toFixed(1)} ${(h.top + dy).toFixed(1)} ${x.toFixed(1)} ${(h.top + 2).toFixed(1)}`;
+  }
+  return d + ` L${l} ${h.top - 3} Z`;
+};
+
+// Tree lights along three garlands.
+const tree = { x: 965, base: 412, h: 228 };
+const treePath = pine(tree.x, tree.base - 14, tree.h, seeded(31), 6);
+const bulbs: { x: number; y: number; i: number }[] = [];
+for (let g = 0; g < 4; g++) {
+  const y0 = tree.base - tree.h + 50 + g * 44;
+  const half = 18 + g * 15;
+  for (let k = 0; k <= 6; k++) {
+    const t = k / 6;
+    bulbs.push({ x: +(tree.x - half + t * half * 2).toFixed(1), y: +(y0 + Math.sin(t * Math.PI) * 14 - 6 + t * 12).toFixed(1), i: bulbs.length });
+  }
+}
+const treeSnow = Array.from({ length: 6 }, (_, k) => {
+  const y = tree.base - 14 - tree.h + ((k + 1.6) * tree.h) / 6.6;
+  const w = tree.h * 0.2 + (k + 1) * tree.h * 0.075;
+  return `M${(tree.x - w * 0.95).toFixed(1)} ${(y - 2).toFixed(1)} q 8 -7 18 -3 M${(tree.x + w * 0.55).toFixed(1)} ${(y - 4).toFixed(1)} q 9 -6 19 0`;
+}).join(" ");
+
+const smoke = (x: number, y: number) =>
+  `M${x} ${y} c -8 -10 8 -16 0 -26 c -8 -10 8 -16 0 -26 c -8 -10 6 -14 0 -22`;
+
+// Snow lantern (snölykta): a cone of snowballs with a candle inside.
+const lantern = { x: 868, base: 412 };
+const balls: { x: number; y: number; r: number }[] = [];
+[[4, 0], [3, 1], [2, 2], [1, 3]].forEach(([n, row]) => {
+  for (let i = 0; i < n; i++) balls.push({ x: lantern.x + (i - (n - 1) / 2) * 13, y: lantern.base - 6 - row * 11, r: 7 });
+});
+
+const flakes = Array.from({ length: 34 }, () => ({
+  x: +(rnd() * 100).toFixed(1), s: +(2.5 + rnd() * 4).toFixed(1), dur: +(11 + rnd() * 14).toFixed(1),
+  delay: -+(rnd() * 25).toFixed(1), drift: +((rnd() - 0.5) * 50).toFixed(0), o: +(0.45 + rnd() * 0.5).toFixed(2),
+}));
+
+const adventDays = adventSundays(christmasYear);
+const candleHeights = [30, 38, 46, 54];
+---
+
+<section class="jul seasonal" aria-labelledby="jul-rubrik"
+  data-advent={adventDays.join(",")} data-christmas={`${christmasYear}-12-24`} data-newyear={`${newYear}-01-01`}
+  data-days={T.days.join(",")} data-lang={en ? "en" : "sv"}>
+  <div class="wrap">
+    <div class="jul-panel">
+      <div class="jul-text">
+        <h2 id="jul-rubrik">{T.heading}</h2>
+        <p class="jul-lead">{T.text}</p>
+        <p class="jul-count" aria-live="polite"></p>
+
+        <div class="advent" role="group" aria-label={T.candles}>
+          <div class="advent-candles">
+            {candleHeights.map((h, i) => (
+              <button type="button" class="candle" data-candle={i} aria-pressed="false" aria-label={T.candle(i + 1)} style={`--h:${h}px`}>
+                <svg viewBox="0 0 24 90" width="24" height="90" aria-hidden="true" focusable="false">
+                  <path class="wick" d={`M12 ${90 - h} v-5`} />
+                  <path class="flame" d={`M12 ${90 - h - 21} C 18 ${90 - h - 12}, 17 ${90 - h - 4}, 12 ${90 - h - 3} C 7 ${90 - h - 4}, 6 ${90 - h - 12}, 12 ${90 - h - 21} Z`} />
+                  <path class="wax" d={`M6 ${90 - h} Q 12 ${90 - h - 2} 18 ${90 - h} L 18 86 L 6 86 Z`} />
+                  <path class="drip" d={`M15 ${90 - h + 1} q 1 7 0 9`} />
+                </svg>
+              </button>
+            ))}
+          </div>
+          <svg class="advent-base" viewBox="0 0 200 34" aria-hidden="true" focusable="false">
+            <path class="holder" d="M8 10 Q 100 4 192 10 L 186 26 Q 100 31 14 26 Z" />
+            <path class="moss" d="M14 12 q 10 -9 20 -2 q 8 -8 18 0 q 10 -8 20 -1 q 9 -8 19 0 q 10 -9 20 -1 q 9 -7 19 0 q 10 -8 20 0 q 9 -7 20 1" />
+            <g class="berries">
+              <circle cx="30" cy="9" r="3.2" /><circle cx="36" cy="7" r="2.8" /><circle cx="96" cy="7" r="3.2" />
+              <circle cx="101" cy="9" r="2.6" /><circle cx="160" cy="8" r="3.1" /><circle cx="166" cy="10" r="2.6" />
+            </g>
+          </svg>
+        </div>
+
+        <p class="jul-hint"><span class="h-x">{T.hintXmas}</span><span class="h-ny">{T.hintNy}</span></p>
+      </div>
+
+      <div class="jul-stage">
+        <svg class="jul-scene" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMax slice" role="img" aria-label={T.scene}>
+          <defs>
+            <linearGradient id="j-sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0a1430" /><stop offset="0.6" stop-color="#162650" /><stop offset="1" stop-color="#2a3f70" />
+            </linearGradient>
+            <radialGradient id="j-moonglow"><stop offset="0" stop-color="#fff6d8" stop-opacity="0.35" /><stop offset="1" stop-color="#fff6d8" stop-opacity="0" /></radialGradient>
+            <radialGradient id="j-warm"><stop offset="0" stop-color="#ffcf6e" stop-opacity="0.85" /><stop offset="1" stop-color="#ffcf6e" stop-opacity="0" /></radialGradient>
+            <linearGradient id="j-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe7a8" /><stop offset="1" stop-color="#f6b34f" /></linearGradient>
+            <linearGradient id="j-trail" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0" /><stop offset="1" stop-color="#fff" stop-opacity="0.95" /></linearGradient>
+            <filter id="j-blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="14" /></filter>
+            <mask id="j-moon"><circle cx="1050" cy="88" r="30" fill="#fff" /><circle cx="1064" cy="78" r="27" fill="#000" /></mask>
+          </defs>
+
+          <rect class="sky" data-sky width={W} height={H} fill="url(#j-sky)" />
+
+          <g class="layer far">
+            <g class="aurora" filter="url(#j-blur)">
+              <path d="M-60 150 C 180 70, 420 190, 640 112 S 1000 52, 1260 138" stroke="#6fd3a8" />
+              <path d="M-60 182 C 220 120, 460 214, 700 150 S 1040 102, 1260 170" stroke="#7fb6e6" />
+            </g>
+            <g class="stars">
+              {stars.map((s) => <circle cx={s.x} cy={s.y} r={s.r} style={`--d:${s.d}s;--t:${s.t}s`} />)}
+              {sparkles.map((s) => (
+                <path class="sparkle" style={`--d:${s.d}s`} transform={`translate(${s.x} ${s.y})`}
+                  d={`M0 ${-s.s * 2} Q 0.6 -0.6 ${s.s * 2} 0 Q 0.6 0.6 0 ${s.s * 2} Q -0.6 0.6 ${-s.s * 2} 0 Q -0.6 -0.6 0 ${-s.s * 2} Z`} />
+              ))}
+            </g>
+            <circle cx="1050" cy="88" r="92" fill="url(#j-moonglow)" />
+            <rect class="moon" x="1010" y="48" width="80" height="80" fill="#f6eed4" mask="url(#j-moon)" />
+            <path d={farHill} fill="#2a3e69" />
+            <g fill="#1a2a4d">{farPines.map((d) => <path d={d} />)}</g>
+          </g>
+
+          <g class="layer mid">
+            <path class="snowfield" d={midSnow} fill="#c5d1e4" />
+            <g fill="#21365c">{midPines.map((d) => <path d={d} />)}</g>
+            <path d="M200 358 q 40 -8 80 -2" class="drift" />
+
+            {/* House C, far left */}
+            <g class="house">
+              <path d={body(houseC)} fill="#8d3530" />
+              <path d={roof(houseC, 26, 9)} fill="#33283a" />
+              <path d={roofSnow(houseC, 26, 9)} class="roofsnow" />
+            </g>
+
+            {/* House A, the main cottage */}
+            <g class="house">
+              <rect x="548" y="232" width="18" height="40" fill="#7d2a25" />
+              <path d="M545 233 q 12 -9 24 0 z" class="roofsnow" />
+              <path class="smoke" d={smoke(557, 226)} />
+              <path d={body(houseA)} fill="#a63a32" />
+              <path d={roof(houseA, 46)} fill="#33283a" />
+              <path d={roofSnow(houseA, 46)} class="roofsnow" />
+              <rect x="400" y="300" width="7" height="92" fill="#f3efe6" />
+              <rect x="593" y="300" width="7" height="92" fill="#f3efe6" />
+              <path d="M474 330 h40 v62 h-40 z" fill="#f3efe6" />
+              <path d="M478 334 h32 v58 h-32 z" fill="#6e221f" />
+              <circle cx="504" cy="364" r="2" fill="#e0bb63" />
+              {/* Wreath on the door */}
+              <circle cx="494" cy="348" r="8" fill="none" stroke="#2f5b44" stroke-width="4" />
+              <circle cx="494" cy="341" r="1.8" fill="#c8323c" /><circle cx="499" cy="342" r="1.5" fill="#c8323c" />
+              <path d="M491 355 l3 4 l3 -4" fill="none" stroke="#c8323c" stroke-width="1.6" />
+              <path d="M470 392 h48 l4 6 h-56 z" class="roofsnow" />
+            </g>
+
+            {/* House B, right */}
+            <g class="house">
+              <rect x="806" y="276" width="14" height="34" fill="#7d2a25" />
+              <path d="M803 277 q 10 -8 20 0 z" class="roofsnow" />
+              <path class="smoke slow" d={smoke(813, 270)} />
+              <path d={body(houseB)} fill="#9e3730" />
+              <path d={roof(houseB, 34, 10)} fill="#33283a" />
+              <path d={roofSnow(houseB, 34, 10)} class="roofsnow" />
+              <rect x="700" y="330" width="6" height="68" fill="#f3efe6" />
+              <rect x="826" y="330" width="6" height="68" fill="#f3efe6" />
+              <path d="M752 352 h22 v46 h-22 z" fill="#f3efe6" /><path d="M755 355 h16 v43 h-16 z" fill="#5c1f1c" />
+            </g>
+
+            {/* Windows */}
+            {windows.map((w) => (
+              <g class:list={["window", { lit: w.lit }]} data-window={w.id} data-act="window">
+                <ellipse class="spill" cx={w.x + w.w / 2} cy={w.id.startsWith("c") ? 380 : w.id.startsWith("b") ? 406 : 404} rx={w.w * 1.3} ry="9" fill="url(#j-warm)" />
+                <rect x={w.x - 3} y={w.y - 3} width={w.w + 6} height={w.h + 6} rx="1.5" fill="#f3efe6" />
+                <rect class="glass" x={w.x} y={w.y} width={w.w} height={w.h} />
+                <rect class="glow" x={w.x - 14} y={w.y - 14} width={w.w + 28} height={w.h + 28} rx="20" fill="url(#j-warm)" />
+                {w.motif === "star" && (
+                  <g class="paperstar" transform={`translate(${w.x + w.w / 2} ${w.y + w.h / 2 + 2})`}>
+                    <path d="M0 -26 V -12" stroke="#5a3a2a" stroke-width="1" />
+                    <path d="M0 -12 L3 -4 L11 -4 L5 1 L7 9 L0 4 L-7 9 L-5 1 L-11 -4 L-3 -4 Z" />
+                  </g>
+                )}
+                {w.motif === "candles" && (
+                  <g class="mini-advent" transform={`translate(${w.x + w.w / 2} ${w.y + w.h - 8})`}>
+                    <rect x="-18" y="2" width="36" height="5" rx="2" fill="#5a3a2a" />
+                    {[-13, -4.5, 4.5, 13].map((cx, i) => (
+                      <g data-mini={i}>
+                        <rect x={cx - 2} y={-6 - i * 3} width="4" height={8 + i * 3} fill="#fffaf0" />
+                        <path class="mini-flame" d={`M${cx} ${-15 - i * 3} q 3 4 0 6 q -3 -2 0 -6 z`} />
+                      </g>
+                    ))}
+                  </g>
+                )}
+                {w.motif === "plant" && (
+                  <g transform={`translate(${w.x + w.w / 2} ${w.y + w.h - 4})`}>
+                    <path d="M-5 0 h10 l-2 -6 h-6 z" fill="#8a5a3c" />
+                    <path d="M0 -6 v-10 M0 -12 l-5 -4 M0 -14 l5 -3" stroke="#3f6e4f" stroke-width="1.6" fill="none" />
+                    <circle cx="-5" cy="-17" r="2.6" fill="#c8323c" /><circle cx="5" cy="-18" r="2.6" fill="#c8323c" /><circle cx="0" cy="-17" r="2.4" fill="#d9434c" />
+                  </g>
+                )}
+                <path class="bars" d={`M${w.x + w.w / 2} ${w.y} V ${w.y + w.h} M${w.x} ${w.y + w.h * 0.45} H ${w.x + w.w}`} />
+                <path class="sill" d={`M${w.x - 5} ${w.y + w.h + 3} q ${w.w / 2 + 5} -7 ${w.w + 10} 0 l 0 3 h ${-(w.w + 10)} z`} />
+                <rect x={w.x - 8} y={w.y - 8} width={w.w + 16} height={w.h + 16} fill="transparent" />
+              </g>
+            ))}
+          </g>
+
+          <g class="layer near">
+            <path class="snowfield" d={nearSnow} fill="#eaf0f8" />
+            <g class="shade">{shade.map((d) => <path d={d} />)}</g>
+            <g class="steps">
+              {Array.from({ length: 9 }, (_, i) => (
+                <ellipse cx={490 - i * 26 + (i % 2) * 6} cy={410 + i * 5.2} rx="3.4" ry="1.8" transform={`rotate(-18 ${490 - i * 26} ${410 + i * 5.2})`} />
+              ))}
+            </g>
+
+            {/* Kicksled (spark) */}
+            <g class="sled">
+              <path d="M214 432 H 314 C 330 432 334 422 324 416" class="runner" />
+              <path d="M232 432 V 404 M286 432 V 404" class="runner thin" />
+              <path d="M226 404 h 66 l -4 -8 h -58 z" fill="#8a5a3c" />
+              <path d="M232 396 V 370 M244 396 V 368" class="runner thin" />
+              <path d="M228 370 q 10 -6 20 -2" class="runner" />
+              <path d="M226 398 q 30 6 64 -1 l -3 -5 q -28 4 -58 0 z" fill="#b0283f" />
+              <path d="M240 398 v 6 M256 399 v 6 M272 398 v 6" stroke="#f3efe6" stroke-width="1.2" />
+            </g>
+
+            {/* Straw goat (julbock) */}
+            <g class="goat" data-act="goat">
+              <rect x="600" y="316" width="100" height="96" fill="transparent" />
+              <g class="goat-body">
+                <path class="straw-line" d="M622 386 l -4 22 M632 386 l 2 22 M664 386 l -2 22 M674 386 l 4 22" />
+                <path d="M612 366 q 2 -6 10 -6 h 50 q 10 0 10 10 v 8 q 0 8 -10 8 h -52 q -8 0 -8 -10 z" fill="#e3bf68" stroke="#a97c25" stroke-width="1.4" />
+                <path d="M620 368 h 50 M618 376 h 54" stroke="#c9a14d" stroke-width="1" fill="none" />
+                <path class="straw-line" d="M672 366 q 8 -12 14 -22" />
+                <path d="M680 338 q 6 -6 16 -2 q 6 4 2 10 q -8 4 -16 0 z" fill="#e3bf68" stroke="#a97c25" stroke-width="1.4" />
+                <path d="M684 338 c -10 -10 0 -24 10 -16 c 4 4 0 9 -4 7 M690 337 c -4 -14 10 -22 16 -12 c 2 5 -3 8 -6 5" fill="none" stroke="#c9a14d" stroke-width="3" stroke-linecap="round" />
+                <path d="M612 366 q -9 -4 -6 -14" fill="none" stroke="#c9a14d" stroke-width="3" stroke-linecap="round" />
+                <g fill="#b0283f">
+                  <rect x="630" y="359" width="5" height="28" rx="1" /><rect x="648" y="359" width="5" height="28" rx="1" /><rect x="665" y="359" width="5" height="28" rx="1" />
+                  <path d="M676 357 l 9 -5 l 2 4 l -9 5 z" />
+                  <rect x="617" y="397" width="8" height="4" /><rect x="633" y="397" width="8" height="4" /><rect x="660" y="397" width="8" height="4" /><rect x="672" y="397" width="8" height="4" />
+                </g>
+              </g>
+            </g>
+
+            {/* Snow lantern (snölykta) */}
+            <g class="lantern lit" data-act="lantern">
+              <circle class="lantern-glow" cx={lantern.x} cy={lantern.base - 22} r="34" fill="url(#j-warm)" />
+              {balls.map((b) => <circle cx={b.x} cy={b.y} r={b.r} class="ball" />)}
+              <circle class="lantern-core" cx={lantern.x} cy={lantern.base - 12} r="5" />
+              <rect x={lantern.x - 30} y={lantern.base - 56} width="60" height="58" fill="transparent" />
+            </g>
+
+            {/* Christmas tree */}
+            <g class="tree" data-act="tree">
+              <rect x={tree.x - 6} y={tree.base - 16} width="12" height="18" fill="#4a3226" />
+              <path d={treePath} fill="#1f4a3c" />
+              <path d={treeSnow} class="branch-snow" />
+              <g class="bulbs">
+                {bulbs.map((b) => <circle cx={b.x} cy={b.y} r="3.2" style={`--i:${b.i}`} class={`b${b.i % 4}`} />)}
+              </g>
+              <g transform={`translate(${tree.x} ${tree.base - tree.h - 18})`} class="topstar">
+                <path d="M0 -13 L3.5 -4 L13 -4 L5.5 2 L8.5 12 L0 6 L-8.5 12 L-5.5 2 L-13 -4 L-3.5 -4 Z" />
+              </g>
+              <rect x={tree.x - 80} y={tree.base - tree.h - 30} width="160" height={tree.h + 30} fill="transparent" />
+            </g>
+          </g>
+
+          <g class="fx" />
+        </svg>
+        <div class="jul-snow" aria-hidden="true">
+          {flakes.map((f) => (
+            <span class="fall" style={`left:${f.x}%;--dur:${f.dur}s;--delay:${f.delay}s`}>
+              <i style={`--size:${f.s}px;--drift:${f.drift}px;--o:${f.o}`} />
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const NS = "http://www.w3.org/2000/svg";
+  const DAY = 86400000;
+  const stockholm = (day: string) => Date.parse(`${day}T00:00:00+01:00`);
+
+  for (const root of document.querySelectorAll<HTMLElement>(".jul")) {
+    const svg = root.querySelector<SVGSVGElement>(".jul-scene")!;
+    const fx = svg.querySelector<SVGGElement>(".fx")!;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const now = Date.now();
+    const en = root.dataset.lang === "en";
+    const [one, many] = (root.dataset.days ?? "dag,dagar").split(",");
+    const christmasEve = stockholm(root.dataset.christmas!);
+    const newYearDay = stockholm(root.dataset.newyear!);
+    const isNewYear = document.documentElement.classList.contains("season-newyear");
+    root.classList.toggle("ny", isNewYear);
+
+    // Countdown
+    const count = root.querySelector<HTMLElement>(".jul-count")!;
+    const days = (t: number) => Math.ceil((t - now) / DAY);
+    const word = (n: number) => `${n} ${n === 1 ? one : many}`;
+    if (now < christmasEve) count.textContent = en ? `${word(days(christmasEve))} to Christmas Eve` : `${word(days(christmasEve))} kvar till julafton`;
+    else if (now < christmasEve + 3 * DAY) count.textContent = en ? "Merry Christmas!" : "God jul!";
+    else if (now < newYearDay) count.textContent = en ? `${word(days(newYearDay))} to New Year` : `${word(days(newYearDay))} kvar till nyår`;
+    else count.textContent = en ? `Happy New Year ${new Date(newYearDay).getUTCFullYear()}!` : `Gott nytt år ${new Date(newYearDay).getUTCFullYear()}!`;
+
+    // Advent candles: lit up to this week's Sunday, the rest for the visitor.
+    const sundays = (root.dataset.advent ?? "").split(",").map(stockholm);
+    const due = sundays.filter((t) => now >= t).length;
+    const candles = [...root.querySelectorAll<HTMLButtonElement>(".candle")];
+    const minis = [...svg.querySelectorAll<SVGGElement>("[data-mini]")];
+    const setCandle = (i: number, on: boolean) => {
+      candles[i].setAttribute("aria-pressed", String(on));
+      candles[i].classList.toggle("lit", on);
+      minis[i]?.classList.toggle("lit", on);
+    };
+    candles.forEach((c, i) => {
+      setCandle(i, i < due);
+      c.addEventListener("click", () => setCandle(i, c.getAttribute("aria-pressed") !== "true"));
+    });
+
+    // Turn a click into scene coordinates.
+    const toScene = (e: MouseEvent) => {
+      const p = svg.createSVGPoint();
+      p.x = e.clientX; p.y = e.clientY;
+      return p.matrixTransform(svg.getScreenCTM()!.inverse());
+    };
+    const add = (tag: string, attrs: Record<string, string | number>, parent: Element = fx) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      parent.appendChild(el);
+      return el;
+    };
+    const later = (el: Element, ms: number) => setTimeout(() => el.remove(), ms);
+
+    const fallingStar = (x: number, y: number) => {
+      const at = add("g", { transform: `translate(${x} ${y})` });
+      const g = add("g", { class: "falling" }, at);
+      add("path", { d: "M-120 -40 L0 0", stroke: "url(#j-trail)", "stroke-width": 2.4, "stroke-linecap": "round" }, g);
+      add("circle", { r: 2.6, fill: "#fff" }, g);
+      later(at, 1400);
+    };
+    const COLORS = ["#d2574f", "#e7cf58", "#85b074", "#79b4c7", "#f6eed4"];
+    const firework = (x: number, y: number) => {
+      const c = COLORS[Math.floor(Math.random() * COLORS.length)];
+      const c2 = COLORS[Math.floor(Math.random() * COLORS.length)];
+      const at = add("g", { transform: `translate(${x} ${y})` });
+      const g = add("g", { class: "firework" }, at);
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const r = 34 + (i % 3) * 8;
+        add("path", { d: `M${(Math.cos(a) * 8).toFixed(1)} ${(Math.sin(a) * 8).toFixed(1)} L${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`, stroke: i % 2 ? c : c2, "stroke-width": 2, "stroke-linecap": "round" }, g);
+        add("circle", { cx: (Math.cos(a) * (r + 6)).toFixed(1), cy: (Math.sin(a) * (r + 6)).toFixed(1), r: 1.6, fill: i % 2 ? c2 : c }, g);
+      }
+      later(at, 1700);
+    };
+    const flurry = (x: number, y: number) => {
+      for (let i = 0; i < 16; i++) {
+        const el = add("circle", { class: "puff", cx: x.toFixed(1), cy: y.toFixed(1), r: (1.2 + Math.random() * 2).toFixed(1) });
+        (el as SVGElement).style.setProperty("--dx", `${(Math.random() - 0.5) * 90}px`);
+        (el as SVGElement).style.setProperty("--dy", `${-20 - Math.random() * 60}px`);
+        later(el, 1600);
+      }
+    };
+
+    svg.addEventListener("click", (e) => {
+      const target = (e.target as Element).closest<SVGElement>("[data-act]");
+      const pt = toScene(e);
+      if (target?.dataset.act === "window") return target.classList.toggle("lit");
+      if (target?.dataset.act === "lantern") return target.classList.toggle("lit");
+      if (target?.dataset.act === "tree") {
+        const modes = ["warm", "colour", "twinkle"];
+        const cur = modes.indexOf(target.dataset.mode ?? "warm");
+        target.dataset.mode = modes[(cur + 1) % modes.length];
+        return;
+      }
+      if (target?.dataset.act === "goat") {
+        target.classList.remove("hop");
+        void (target as SVGGraphicsElement).getBBox();
+        target.classList.add("hop");
+        return;
+      }
+      if (reduce) return;
+      if (pt.y < 300) (isNewYear ? firework : fallingStar)(pt.x, pt.y);
+      else flurry(pt.x, pt.y);
+    });
+
+    // Something now and then for those who stay a while.
+    if (!reduce) {
+      let timer = 0;
+      const tick = () => {
+        if (root.classList.contains("in-view") && !document.hidden) {
+          const x = 120 + Math.random() * 900, y = 40 + Math.random() * 150;
+          (isNewYear ? firework : fallingStar)(x, y);
+        }
+        timer = window.setTimeout(tick, (isNewYear ? 4500 : 9000) + Math.random() * 5000);
+      };
+      timer = window.setTimeout(tick, 2500);
+
+      // Gentle depth when the pointer moves over the scene.
+      const stage = root.querySelector<HTMLElement>(".jul-stage")!;
+      stage.addEventListener("pointermove", (e) => {
+        const r = stage.getBoundingClientRect();
+        stage.style.setProperty("--px", (((e.clientX - r.left) / r.width) - 0.5).toFixed(3));
+        stage.style.setProperty("--py", (((e.clientY - r.top) / r.height) - 0.5).toFixed(3));
+      });
+      stage.addEventListener("pointerleave", () => { stage.style.setProperty("--px", "0"); stage.style.setProperty("--py", "0"); });
+    }
+
+    // Pause every animation while the scene is off screen.
+    new IntersectionObserver(([entry]) => root.classList.toggle("in-view", entry.isIntersecting), { rootMargin: "100px" }).observe(root);
+  }
+
+</script>

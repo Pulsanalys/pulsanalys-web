@@ -1,0 +1,31 @@
+---
+import { seeded } from "../../lib/season.ts";
+/** A hand-drawn layer of snow lying along the top edge of a panel, with soft lumps and a few icicles. */
+interface Props { seed?: number }
+const rnd = seeded(Astro.props.seed ?? 5);
+const W = 1000, H = 34;
+const f = (n: number) => n.toFixed(1);
+let d = `M0 0 L${W} 0 L${W} 10 `;
+let x = W;
+const icicles: string[] = [];
+while (x > 0) {
+  const step = 26 + rnd() * 46;
+  const nx = Math.max(0, x - step);
+  const depth = 12 + rnd() * 10;
+  d += `C${f(x - step * 0.15)} ${f(depth + 4)} ${f(nx + step * 0.15)} ${f(depth + 4)} ${f(nx)} ${f(9 + rnd() * 4)} `;
+  if (rnd() > 0.72) {
+    const ix = nx + step * (0.35 + rnd() * 0.3);
+    const len = 6 + rnd() * 9;
+    icicles.push(`M${f(ix - 2.4)} ${f(depth)} Q${f(ix)} ${f(depth + len)} ${f(ix + 0.4)} ${f(depth + len + 1)} Q${f(ix + 1.2)} ${f(depth + len * 0.6)} ${f(ix + 2.6)} ${f(depth)} Z`);
+  }
+  x = nx;
+}
+d += "L0 0 Z";
+---
+
+<div class="snowcap seasonal" aria-hidden="true">
+  <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" focusable="false">
+    <path class="ice" d={icicles.join(" ")} />
+    <path class="snow" d={d} />
+  </svg>
+</div>

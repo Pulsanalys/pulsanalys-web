@@ -161,3 +161,9 @@ the next build after that leaves them out of the HTML entirely. Preview with `?s
 - A greeting in the homepage hero in place of the colour rule: "God jul och gott nytt år", from 27 December "Gott nytt år 2027" (English: Merry Christmas and a Happy New Year / Happy New Year 2027).
 - Snow drifting through the closing contact panel over a line-drawn pine forest with one small gold star.
 - Nothing shifts layout (space for the greeting is reserved); hidden when printing.
+- "Jul hos PulsAnalys" on the homepage (`src/components/season/JulScene.astro`): a hand-drawn winter village at night with
+  falu-red cottages, aurora, moon, straw goat, kicksled, snow lantern and a decorated spruce. Interactive: an Advent
+  candlestick (candles lit up to the current Advent Sunday, the rest for the visitor), windows that light up, the tree's
+  lights change on click, the goat hops, the sky gives falling stars (fireworks from 27 December), the snow gives a flurry,
+  a countdown to Christmas Eve and then New Year, gentle parallax. Animations pause when the scene is off screen.
+- Snow with icicles lying on the lecture banner and the closing contact panel; hanging stars swing on touch and spin on click.

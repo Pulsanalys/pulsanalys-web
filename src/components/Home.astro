@@ -9,6 +9,8 @@ import CtaBand from "./CtaBand.astro";
 import ConsultingSection from "./ConsultingSection.astro";
 import Hanging from "./season/Hanging.astro";
 import Greeting from "./season/Greeting.astro";
+import JulScene from "./season/JulScene.astro";
+import SnowCap from "./season/SnowCap.astro";
 import { seasonBuild } from "../lib/season.ts";
 import { upcomingEvents } from "../lib/events.ts";
 import { dateRange, href, type Lang } from "../lib/i18n.ts";
@@ -163,6 +165,8 @@ const clients = [
     </div>
   </section>
 
+  {seasonBuild && <JulScene lang={lang} />}
+
   <ProfileGraph lang={lang} />
 
   <section class="steps section" aria-labelledby="steg-rubrik">
@@ -231,6 +235,7 @@ const clients = [
   <section class="talks-band" aria-labelledby="forelasning-rubrik">
     <div class="wrap">
       <div class="talks">
+        {seasonBuild && <SnowCap seed={11} />}
         <Picture src={lecturePhoto} formats={["avif", "webp"]} widths={[640, 960, 1320, 1960]}
           sizes="(min-width: 1320px) 1240px, 100vw" alt={T.talksAlt} />
         <div class="talks-text">

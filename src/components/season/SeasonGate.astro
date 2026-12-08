@@ -11,11 +11,26 @@ import { seasonWindow } from "../../lib/season.ts";
     const [start, newYear, end] = meta.content.split(",").map(Number);
     const force = new URLSearchParams(location.search).get("season");
     const now = Date.now();
-    const on = force === "on" || (force !== "off" && now >= start && now <= end);
+    const on = force === "on" || force === "ny" || (force !== "off" && now >= start && now <= end);
     const root = document.documentElement;
     if (on) {
       root.classList.add("season");
-      if (now >= newYear) root.classList.add("season-newyear");
+      if (now >= newYear || force === "ny") root.classList.add("season-newyear");
     }
   }
+
+  // Straw stars that hang in the heroes: a touch sets them swinging, a click spins them.
+  for (const star of document.querySelectorAll<HTMLElement>(".hanging .straw-star")) {
+    star.addEventListener("pointerenter", () => {
+      star.classList.remove("nudge");
+      void star.offsetWidth;
+      star.classList.add("nudge");
+    });
+    star.addEventListener("click", () => {
+      star.classList.remove("spin");
+      void star.offsetWidth;
+      star.classList.add("spin");
+    });
+  }
+
 </script>

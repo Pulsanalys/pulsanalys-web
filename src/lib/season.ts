@@ -36,3 +36,45 @@ export function seeded(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** First to fourth Sunday of Advent for the Christmas in `year` (Stockholm dates as YYYY-MM-DD). */
+export function adventSundays(year: number): string[] {
+  const christmas = new Date(Date.UTC(year, 11, 25));
+  const fourth = new Date(christmas);
+  fourth.setUTCDate(25 - (christmas.getUTCDay() || 7)); // the Sunday before Christmas Day
+  return [3, 2, 1, 0].map((w) => {
+    const d = new Date(fourth);
+    d.setUTCDate(fourth.getUTCDate() - 7 * w);
+    return d.toISOString().slice(0, 10);
+  });
+}
+
+/** A hand-drawn outline: each straight edge of a polygon becomes a slightly bent curve. */
+export function sketch(points: [number, number][], rnd: () => number, amp = 1.4, closed = true): string {
+  const f = (n: number) => n.toFixed(1);
+  let d = `M${f(points[0][0])} ${f(points[0][1])}`;
+  const n = closed ? points.length : points.length - 1;
+  for (let i = 0; i < n; i++) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    const mx = (x1 + x2) / 2 + (rnd() - 0.5) * amp * 2;
+    const my = (y1 + y2) / 2 + (rnd() - 0.5) * amp * 2;
+    d += ` Q${f(mx)} ${f(my)} ${f(x2)} ${f(y2)}`;
+  }
+  return closed ? d + " Z" : d;
+}
+
+/** A filled pine: stacked, slightly drooping tiers. */
+export function pine(x: number, base: number, h: number, rnd: () => number, tiers = 4): string {
+  const f = (n: number) => n.toFixed(1);
+  const top = base - h;
+  let d = "";
+  for (let k = 0; k < tiers; k++) {
+    const t0 = top + (k * h) / (tiers + 0.6);
+    const t1 = top + ((k + 1.6) * h) / (tiers + 0.6);
+    const w = (h * 0.2 + (k + 1) * h * 0.075) * (0.92 + rnd() * 0.16);
+    const sag = 2 + rnd() * 3;
+    d += `M${f(x)} ${f(t0)} Q${f(x - w * 0.4)} ${f(t1 - (t1 - t0) * 0.45)} ${f(x - w)} ${f(t1)} Q${f(x)} ${f(t1 - sag)} ${f(x + w)} ${f(t1 + (rnd() - 0.5) * 2)} Q${f(x + w * 0.4)} ${f(t1 - (t1 - t0) * 0.45)} ${f(x)} ${f(t0)} Z `;
+  }
+  return d;
+}
