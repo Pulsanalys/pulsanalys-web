@@ -17,3 +17,28 @@ await writeFile(
   staging ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\n\nSitemap: ${site}/sitemap-index.xml\n`,
 );
 console.log(`postbuild: ${staging ? "staging (noindex)" : "production"}`);
+
+// The Content-Security-Policy blocks inline scripts. Fail the build if a page has one,
+// so a script that works locally can never silently stop working on the live site.
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+async function* htmlFiles(dir) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) yield* htmlFiles(path);
+    else if (entry.name.endsWith(".html")) yield path;
+  }
+}
+const offenders = [];
+for await (const file of htmlFiles("dist")) {
+  const html = await readFile(file, "utf8");
+  for (const [, attrs, body] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+    if (/\bsrc=/.test(attrs) || /application\/ld\+json/.test(attrs) || !body.trim()) continue;
+    offenders.push(file);
+    break;
+  }
+}
+if (offenders.length) {
+  throw new Error(`Inline <script> blocked by the CSP in: ${offenders.slice(0, 5).join(", ")}${offenders.length > 5 ? " …" : ""}`);
+}
+console.log("postbuild: no inline scripts");

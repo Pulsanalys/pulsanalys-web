@@ -9,7 +9,11 @@ export default defineConfig({
   vite: {
     // Lightning CSS folds animation-timeline into the animation shorthand, which browsers
     // then reject. esbuild keeps the longhands.
-    build: { cssMinify: "esbuild" },
+    build: {
+      cssMinify: "esbuild",
+      // Never inline scripts: the Content-Security-Policy only allows script files from this site.
+      assetsInlineLimit: 0,
+    },
   },
   i18n: {
     locales: ["sv", "en"],
