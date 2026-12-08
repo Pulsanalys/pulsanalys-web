@@ -1,0 +1,13 @@
+---
+import StrawStar from "./StrawStar.astro";
+/** A few straw stars hanging from threads at the top of a hero. */
+interface Props { variant?: "home" | "page" }
+const { variant = "page" } = Astro.props;
+const stars = variant === "home"
+  ? [{ size: 50, thread: 40, delay: -1.2 }, { size: 78, thread: 58, delay: -3.4 }, { size: 40, thread: 18, delay: -0.4 }]
+  : [{ size: 40, thread: 24, delay: -2.1 }, { size: 58, thread: 58, delay: -0.6 }];
+---
+
+<div class:list={["hanging", "seasonal", `hanging-${variant}`]} aria-hidden="true">
+  {stars.map((s) => <StrawStar {...s} />)}
+</div>

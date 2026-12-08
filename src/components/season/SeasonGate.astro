@@ -1,0 +1,21 @@
+---
+import { seasonWindow } from "../../lib/season.ts";
+---
+
+<meta name="season-window" content={`${seasonWindow.start},${seasonWindow.newYear},${seasonWindow.end}`} />
+<script>
+  // Turns the winter decorations on only inside the season window.
+  // ?season=on or ?season=off previews either state.
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="season-window"]');
+  if (meta) {
+    const [start, newYear, end] = meta.content.split(",").map(Number);
+    const force = new URLSearchParams(location.search).get("season");
+    const now = Date.now();
+    const on = force === "on" || (force !== "off" && now >= start && now <= end);
+    const root = document.documentElement;
+    if (on) {
+      root.classList.add("season");
+      if (now >= newYear) root.classList.add("season-newyear");
+    }
+  }
+</script>

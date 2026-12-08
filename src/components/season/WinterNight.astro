@@ -1,0 +1,72 @@
+---
+import { seeded } from "../../lib/season.ts";
+/**
+ * Snow drifting through the closing contact panel, over a line-drawn
+ * Scandinavian pine forest along its lower edge.
+ */
+const rnd = seeded(2026);
+const flakes = Array.from({ length: 26 }, () => ({
+  x: +(rnd() * 100).toFixed(2),
+  size: +(5 + rnd() * 7).toFixed(1),
+  dur: +(16 + rnd() * 18).toFixed(1),
+  delay: -+(rnd() * 30).toFixed(1),
+  drift: +((rnd() - 0.5) * 40).toFixed(0),
+  o: +(0.35 + rnd() * 0.45).toFixed(2),
+  star: rnd() > 0.55,
+}));
+
+// Pines: a trunk and stacked chevron branches, drawn as single strokes.
+const W = 1200, BASE = 58;
+const prnd = seeded(7);
+const xs: number[] = [];
+for (let x = 14; x < W; x += 22 + prnd() * 34) {
+  const mid = x > W * 0.3 && x < W * 0.62;
+  if (mid && prnd() > 0.18) continue; // keep the middle open
+  xs.push(x);
+}
+const pines = xs.map((x) => {
+  const h = 18 + prnd() * 30;
+  const top = BASE - 2 - h;
+  const tiers = h > 34 ? 5 : 4;
+  let d = `M${x.toFixed(1)} ${BASE} L${x.toFixed(1)} ${top.toFixed(1)}`;
+  for (let k = 1; k <= tiers; k++) {
+    const y = top + (k * h) / (tiers + 1.2);
+    const w = (k / tiers) * h * 0.32 + 1.5;
+    const droop = 2.5 + k * 0.6 + (prnd() - 0.5) * 1.2;
+    d += ` M${(x - w).toFixed(1)} ${(y + droop).toFixed(1)} L${x.toFixed(1)} ${y.toFixed(1)} L${(x + w).toFixed(1)} ${(y + droop * (0.85 + prnd() * 0.3)).toFixed(1)}`;
+  }
+  return { d, tall: h > 40, x, top };
+});
+const tallest = pines.reduce((a, b) => (b.top < a.top ? b : a), pines[0]);
+const ground = `M0 ${BASE + 1} C 160 ${BASE - 5}, 300 ${BASE + 4}, 460 ${BASE} S 760 ${BASE - 4}, 920 ${BASE + 1} S 1120 ${BASE - 3}, ${W} ${BASE}`;
+---
+
+<div class="winter seasonal" aria-hidden="true">
+  <svg class="snow-defs" width="0" height="0" focusable="false">
+    <defs>
+      <symbol id="flake" viewBox="-10 -10 20 20">
+        <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M0 -9 V9 M-7.8 -4.5 L7.8 4.5 M-7.8 4.5 L7.8 -4.5" />
+          <path d="M-2.4 -6.6 L0 -4.6 L2.4 -6.6 M-2.4 6.6 L0 4.6 L2.4 6.6" />
+        </g>
+      </symbol>
+    </defs>
+  </svg>
+  <div class="snow">
+    {flakes.map((f) => (
+      <span class="fall" style={`left:${f.x}%;--dur:${f.dur}s;--delay:${f.delay}s`}>
+        <span class="flake" style={`--size:${f.size}px;--drift:${f.drift}px;--o:${f.o}`}>
+          {f.star ? <svg width={f.size + 6} height={f.size + 6} viewBox="-10 -10 20 20" focusable="false"><use href="#flake" x="-10" y="-10" width="20" height="20" /></svg> : <i />}
+        </span>
+      </span>
+    ))}
+  </div>
+  <svg class="forest" viewBox={`0 0 ${W} 64`} preserveAspectRatio="xMidYMax slice" focusable="false">
+    <path class="ground" d={ground} />
+    {pines.map((p) => <path class="pine" d={p.d} />)}
+    {tallest && (
+      <path class="north" transform={`translate(${tallest.x} ${tallest.top - 9})`}
+        d="M0 -4.5 L1.1 -1.1 L4.5 0 L1.1 1.1 L0 4.5 L-1.1 1.1 L-4.5 0 L-1.1 -1.1 Z" />
+    )}
+  </svg>
+</div>

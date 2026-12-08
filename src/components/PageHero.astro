@@ -1,6 +1,8 @@
 ---
 import { Picture } from "astro:assets";
 import type { ImageMetadata } from "astro";
+import Hanging from "./season/Hanging.astro";
+import { seasonBuild } from "../lib/season.ts";
 
 interface Props {
   heading: string;
@@ -13,6 +15,7 @@ const { heading, lead, photo, alt = "", crumb } = Astro.props;
 ---
 
 <section class="page-hero">
+  {seasonBuild && <Hanging />}
   <div class={`wrap page-hero-grid${photo ? " has-photo" : ""}`}>
     <div>
       {crumb && <p class="crumb"><a href={crumb.href}>{crumb.label}</a></p>}

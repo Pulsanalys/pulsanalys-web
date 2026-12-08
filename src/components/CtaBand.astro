@@ -1,5 +1,7 @@
 ---
 import Icon from "./Icon.astro";
+import WinterNight from "./season/WinterNight.astro";
+import { seasonBuild } from "../lib/season.ts";
 import { UI, langOf } from "../lib/i18n.ts";
 interface Props { heading?: string; text?: string }
 const t = UI[langOf(Astro.currentLocale)].cta;
@@ -9,6 +11,7 @@ const { heading = t.heading, text = t.text } = Astro.props;
 <section class="cta-band" aria-labelledby="cta-rubrik">
   <div class="wrap">
     <div class="cta-panel">
+      {seasonBuild && <WinterNight />}
       <div>
         <h2 id="cta-rubrik">{heading}</h2>
         <p class="lead">{text}</p>

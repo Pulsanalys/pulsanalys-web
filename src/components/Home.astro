@@ -7,6 +7,9 @@ import ProfileGraph from "./ProfileGraph.astro";
 import DateList from "./DateList.astro";
 import CtaBand from "./CtaBand.astro";
 import ConsultingSection from "./ConsultingSection.astro";
+import Hanging from "./season/Hanging.astro";
+import Greeting from "./season/Greeting.astro";
+import { seasonBuild } from "../lib/season.ts";
 import { upcomingEvents } from "../lib/events.ts";
 import { dateRange, href, type Lang } from "../lib/i18n.ts";
 
@@ -120,9 +123,12 @@ const clients = [
 
 <Base title={T.title} description={T.description}>
   <section class="hero" aria-labelledby="hero-rubrik">
+    {seasonBuild && <Hanging variant="home" />}
     <div class="wrap hero-grid">
       <div class="hero-text">
-        <span class="pulse-rule" aria-hidden="true"></span>
+        {seasonBuild ? (
+          <div class="hero-mark"><span class="pulse-rule" aria-hidden="true"></span><Greeting lang={lang} /></div>
+        ) : <span class="pulse-rule" aria-hidden="true"></span>}
         <h1 id="hero-rubrik">{T.h1}</h1>
         <p class="lead">{T.lead}</p>
         <div class="actions">

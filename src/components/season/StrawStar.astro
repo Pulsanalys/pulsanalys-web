@@ -1,0 +1,49 @@
+---
+/**
+ * A hand-drawn Scandinavian straw star (halmstjärna): eight long and eight
+ * short straw points, bound at the centre and on each long arm with red thread.
+ * Hangs from a thread when used inside .hanging.
+ */
+interface Props { size?: number; thread?: number; delay?: number; class?: string; still?: boolean }
+const { size = 48, thread = 0, delay = 0, class: cls = "", still = false } = Astro.props;
+
+const f = (n: number) => n.toFixed(2);
+const pt = (r: number, deg: number) => {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return `${f(r * Math.cos(a))} ${f(r * Math.sin(a))}`;
+};
+// Long points: two flattened straws side by side, so each point is a slim leaf with a seam.
+const long = Array.from({ length: 8 }, (_, i) => {
+  const deg = i * 45;
+  const R = i % 2 ? 40 : 47;
+  return {
+    leaf: `M${pt(3, deg - 60)} L${pt(19, deg - 13)} L${pt(R, deg)} L${pt(19, deg + 13)} L${pt(3, deg + 60)} Z`,
+    seam: `M${pt(7, deg)} L${pt(R - 5, deg)}`,
+    tie: `M${pt(19, deg - 16)} L${pt(19, deg + 16)}`,
+    tie2: `M${pt(22.5, deg - 12)} L${pt(22.5, deg + 12)}`,
+  };
+});
+// Short points between them.
+const short = Array.from({ length: 8 }, (_, i) => {
+  const deg = i * 45 + 22.5;
+  return `M${pt(6, deg - 22)} L${pt(14, deg - 9)} L${pt(29, deg)} L${pt(14, deg + 9)} L${pt(6, deg + 22)} Z`;
+});
+const spokes = Array.from({ length: 8 }, (_, i) => `M0 0 L${pt(7.5, i * 45 + 22.5)}`).join(" ");
+---
+
+<span class:list={["straw-star", cls, { still }]} aria-hidden="true"
+  style={`--size:${size}px;--thread:${thread}px;--delay:${delay}s`}>
+  <svg viewBox="-50 -50 100 100" width={size} height={size} focusable="false">
+    <g class="straw">
+      {short.map((d) => <path d={d} class="short" />)}
+      {long.map((a) => <path d={a.leaf} />)}
+      {long.map((a) => <path d={a.seam} class="seam" />)}
+    </g>
+    <g class="thread">
+      {long.map((a) => <path d={a.tie} />)}
+      {long.map((a) => <path d={a.tie2} class="thin" />)}
+      <circle r="7.5" class="knot" />
+      <path d={spokes} class="thin" />
+    </g>
+  </svg>
+</span>

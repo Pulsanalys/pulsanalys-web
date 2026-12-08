@@ -1,6 +1,9 @@
 ---
 import "../styles/base.css";
 import "../styles/sections.css";
+import "../styles/season.css";
+import SeasonGate from "../components/season/SeasonGate.astro";
+import { seasonBuild } from "../lib/season.ts";
 import SiteHeader from "../components/SiteHeader.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import { UI, counterpart, hasPair, langOf } from "../lib/i18n.ts";
@@ -49,6 +52,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta property="og:locale" content={lang === "sv" ? "sv_SE" : "en_GB"} />
+    {seasonBuild && <SeasonGate />}
     <slot name="head" />
   </head>
   <body>

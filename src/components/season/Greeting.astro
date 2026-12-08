@@ -1,0 +1,13 @@
+---
+import StrawStar from "./StrawStar.astro";
+import { newYear } from "../../lib/season.ts";
+import type { Lang } from "../../lib/i18n.ts";
+interface Props { lang: Lang }
+const en = Astro.props.lang === "en";
+---
+
+<p class="greeting seasonal">
+  <StrawStar size={22} still />
+  <span class="g-christmas">{en ? "Merry Christmas and a Happy New Year" : "God jul och gott nytt år"}</span>
+  <span class="g-newyear">{en ? `Happy New Year ${newYear}` : `Gott nytt år ${newYear}`}</span>
+</p>

@@ -150,3 +150,14 @@ Replaces the first layout after Hussein's review ("amateur, not aligned, no qual
 - Components: `feature` cards (photo on top) for products, courses and blog; `dates` rows with a navy date tile; `quote-card`; `tile-card` for contact details; `faq` accordion; `cta-panel` closes every page.
 - Homepage: split hero with next-course card, client logos directly under the hero, profile graph on deep navy, steps as joined cards, schedule card, lecture banner with photograph, quote rail.
 - Homepage markup lives in `src/components/Home.astro` for both languages.
+
+## Winter season (Christmas and New Year)
+
+Dates live in `src/lib/season.ts` (2026-12-08 to 2027-01-10, greeting switches to New Year on 2026-12-27).
+A small script turns the decorations on only inside that window, so they disappear by themselves on 11 January;
+the next build after that leaves them out of the HTML entirely. Preview with `?season=on` or `?season=off`.
+
+- Hand-drawn straw stars (halmstjärnor) in SVG, hanging on red threads at the top of the homepage hero and inner page heroes; a slow sway, still when motion is reduced.
+- A greeting in the homepage hero in place of the colour rule: "God jul och gott nytt år", from 27 December "Gott nytt år 2027" (English: Merry Christmas and a Happy New Year / Happy New Year 2027).
+- Snow drifting through the closing contact panel over a line-drawn pine forest with one small gold star.
+- Nothing shifts layout (space for the greeting is reserved); hidden when printing.

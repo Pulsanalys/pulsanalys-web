@@ -1,0 +1,101 @@
+/* Winter season: Christmas and New Year. Off unless <html> has .season. */
+
+.seasonal { display: none !important; }
+html.season .seasonal { display: revert !important; }
+html.season .hanging.seasonal { display: flex !important; }
+html.season .greeting.seasonal { display: inline-flex !important; }
+html.season .winter.seasonal { display: block !important; }
+
+/* Straw star */
+.straw-star { display: inline-block; flex: none; position: relative; }
+.straw-star svg { display: block; overflow: visible; }
+.straw-star .straw path { fill: #f1dc9a; stroke: #a97c25; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.straw-star .straw path.short { fill: #e9cf7e; stroke: #a97c25; }
+.straw-star .straw path.seam { fill: none; stroke: #b98b2e; stroke-width: 0.9; opacity: 0.8; }
+.straw-star .thread path { fill: none; stroke: #b0283f; stroke-width: 2.1; stroke-linecap: round; }
+.straw-star .thread path.thin { stroke-width: 1.2; }
+.straw-star .thread .knot { fill: #f1dc9a; stroke: #b0283f; stroke-width: 2.6; }
+
+/* Hanging stars: a thread from the top edge, a slow sway */
+.hanging { position: absolute; top: 0; z-index: 2; gap: clamp(0.75rem, 2vw, 1.75rem); align-items: flex-start; pointer-events: none; }
+.hanging .straw-star { padding-top: var(--thread); transform-origin: 50% 0; }
+.hanging .straw-star::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: calc(var(--thread) + var(--size) * 0.05);
+  background: linear-gradient(rgb(182 44 100 / 0.15), rgb(182 44 100 / 0.6));
+}
+.hanging .straw-star svg { filter: drop-shadow(0 4px 5px rgb(17 27 53 / 0.14)); }
+.hanging .straw-star, .fall { will-change: transform; }
+
+.hero { position: relative; }
+.hanging-home { right: max(calc(var(--margin) + 2.5rem), calc((100% - var(--max)) / 2 + 3rem)); }
+.page-hero { position: relative; }
+.hanging-page { right: max(calc(var(--margin) + 1.5rem), calc((100% - var(--max)) / 2 + 2rem)); }
+@media (max-width: 59.99rem) {
+  .hanging .straw-star { --thread: 14px !important; }
+  .hanging-home .straw-star:nth-child(2) { --thread: 34px !important; }
+  .hanging .straw-star svg { width: calc(var(--size) * 0.72); height: calc(var(--size) * 0.72); }
+  .hanging-page .straw-star:first-child { display: none; }
+}
+
+/* Greeting on the homepage, in place of the colour rule */
+html.season .hero .pulse-rule { display: none; }
+.greeting {
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.35rem 1rem 0.35rem 0.45rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: var(--shadow-s);
+  color: var(--navy-deep);
+  font-size: var(--step-small);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+.greeting .g-newyear { display: none; }
+html.season-newyear .greeting .g-christmas { display: none; }
+html.season-newyear .greeting .g-newyear { display: inline; }
+.hero-mark { display: flex; align-items: center; min-height: 2.25rem; }
+.hero-mark + h1 { margin-top: 1.25rem !important; }
+
+/* Winter night in the closing contact panel */
+.cta-panel > :not(.winter) { position: relative; z-index: 1; }
+.winter { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.snow-defs { position: absolute; }
+.snow { position: absolute; inset: 0; }
+.fall { position: absolute; top: 0; height: 100%; width: 0; transform: translateY(-100%); }
+.flake { position: absolute; bottom: 0; left: 0; display: block; color: #fff; opacity: var(--o); }
+.flake i { display: block; width: calc(var(--size) * 0.45); height: calc(var(--size) * 0.45); border-radius: 50%; background: #fff; }
+.flake svg { display: block; max-width: none; height: auto; }
+.forest { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: clamp(2.75rem, 5vw, 4rem); }
+.forest .pine, .forest .ground { fill: none; stroke: rgb(255 255 255 / 0.2); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.forest .ground { stroke: rgb(255 255 255 / 0.28); }
+.forest .north { fill: #e7cf58; opacity: 0.9; }
+
+/* Snow at rest when motion is reduced: flakes scattered through the panel */
+.fall { transform: translateY(calc(-100% + var(--rest, 50%))); }
+.fall:nth-child(3n) { --rest: 22%; }
+.fall:nth-child(3n + 1) { --rest: 64%; }
+.fall:nth-child(3n + 2) { --rest: 41%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html.season .hanging .straw-star { animation: sway 7s ease-in-out var(--delay) infinite alternate; }
+  html.season .hanging .straw-star:nth-child(2) { animation-duration: 9s; }
+  html.season .hanging { animation: hang-in 1.4s var(--ease) both; }
+  html.season .fall { animation: fall var(--dur) linear var(--delay) infinite; }
+  html.season .flake { animation: drift calc(var(--dur) / 3) ease-in-out var(--delay) infinite alternate; }
+  html.season .greeting { animation: greet-in 700ms var(--ease) 200ms both; }
+}
+@keyframes sway { from { transform: rotate(-2.6deg); } to { transform: rotate(2.6deg); } }
+@keyframes hang-in { from { opacity: 0; transform: translateY(-24px); } to { opacity: 1; transform: none; } }
+@keyframes fall { from { transform: translateY(-104%); } to { transform: translateY(4%); } }
+@keyframes drift { from { transform: translateX(calc(var(--drift) * -0.5)); } to { transform: translateX(calc(var(--drift) * 0.5)); } }
+@keyframes greet-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media print { .seasonal { display: none !important; } }
