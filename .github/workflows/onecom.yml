@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     environment: onecom
     env:
-      SITE_URL: ${{ vars.SITE_URL }}
+      SITE_URL: https://pulsanalys.se
       PUBLIC_STAGING: ${{ vars.PUBLIC_STAGING }}
       PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
     steps:
@@ -36,7 +36,7 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
           APPROVED_URL: ${{ vars.APPROVED_URL }}
-          HOST: ${{ vars.SFTP_HOST }}
+          HOST: ${{ vars.SFTP_HOST || 'ssh.cohcslez0.service.one' }}
           ROOT: ${{ vars.SFTP_ROOT }}
           KNOWN_HOST: ${{ secrets.SFTP_KNOWN_HOST }}
           LOGIN: ${{ secrets.SFTP_USER }}
