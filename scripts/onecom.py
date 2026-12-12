@@ -185,7 +185,7 @@ def prune(s, active):
 
 
 def deploy(s, client):
-    if required("ROOT") != ROOT or required("SITE_URL") != URL:
+    if (os.getenv("ROOT") or ROOT) != ROOT or required("SITE_URL") != URL:
         raise ValueError("Unexpected destination")
     s.chdir(ROOT)
     if s.normalize(".") != ROOT:
