@@ -1,0 +1,38 @@
+name: Rollback one.com
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: wordpress or a retained release ID (run-attempt)
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency: onecom-web
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: onecom
+    env:
+      SITE_URL: https://pulsanalys.se
+      PUBLIC_STAGING: ${{ vars.PUBLIC_STAGING }}
+      PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y python3-paramiko
+      - name: Restore and verify selected version
+        run: /usr/bin/python3 scripts/onecom.py
+        env:
+          ACTION: rollback
+          TARGET: ${{ inputs.target }}
+          APPROVED_URL: ${{ vars.APPROVED_URL }}
+          HOST: ${{ vars.SFTP_HOST || 'ssh.cohcslez0.service.one' }}
+          ROOT: ${{ vars.SFTP_ROOT }}
+          KNOWN_HOST: ${{ secrets.SFTP_KNOWN_HOST }}
+          LOGIN: ${{ secrets.SFTP_USER }}
+          PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+
