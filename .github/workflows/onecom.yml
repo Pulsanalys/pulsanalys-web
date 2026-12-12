@@ -1,4 +1,4 @@
-name: one.com SFTP
+name: Deploy to one.com
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     environment: onecom
     env:
       SITE_URL: https://pulsanalys.se
@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: python3 -m unittest discover -s scripts -p test_onecom.py
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -34,10 +35,12 @@ jobs:
       - name: Verify target and optionally upload
         run: /usr/bin/python3 scripts/onecom.py
         env:
-          PUBLISH: ${{ inputs.publish }}
+          ACTION: ${{ inputs.publish && 'publish' || 'verify' }}
+          DB_NAME: ${{ secrets.ONECOM_DB_NAME }}
           APPROVED_URL: ${{ vars.APPROVED_URL }}
           HOST: ${{ vars.SFTP_HOST || 'ssh.cohcslez0.service.one' }}
           ROOT: ${{ vars.SFTP_ROOT }}
           KNOWN_HOST: ${{ secrets.SFTP_KNOWN_HOST }}
           LOGIN: ${{ secrets.SFTP_USER }}
           PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+
