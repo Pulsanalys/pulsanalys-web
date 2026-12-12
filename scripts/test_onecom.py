@@ -69,6 +69,16 @@ class Cases(unittest.TestCase):
         os.environ.update(ACTION=action, TARGET=target)
         m.deploy(Local(), self.client)
 
+    def test_empty_root(self):
+        os.environ["ROOT"] = ""
+        self.run_action("verify")
+        del os.environ["ROOT"]
+        self.run_action("verify")
+        os.environ["ROOT"] = "/wrong"
+        with self.assertRaisesRegex(ValueError, "Unexpected destination"):
+            self.run_action("verify")
+        self.backup.assert_not_called()
+
     def test_verify(self):
         self.run_action("verify")
         self.backup.assert_not_called()
