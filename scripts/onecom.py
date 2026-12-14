@@ -102,33 +102,64 @@ def health(s, version):
 
 
 def backup(client, version):
-    # No database credentials in process arguments, logs or public directories.
+    # Only transmit a stage exit code to the runner. Never print DB client output.
+    db = shlex.quote(os.getenv("DB_NAME") or "")
     cmd = f"""
 set -eu
 umask 077
-cd {shlex.quote(ROOT)}
-test -f wp-config.php
-test -f wp-admin/index.php
-test -f index.php
-dest={shlex.quote(PRIVATE)}/backup-{version}
-mkdir "$dest"
-tar --exclude=./pa-releases -czf "$dest/wordpress.tar.gz" .
-tar -tzf "$dest/wordpress.tar.gz" > /dev/null
-if command -v wp >/dev/null 2>&1; then
-    wp --skip-plugins --skip-themes db export "$dest/mysql.sql" --single-transaction --quick
+cd {shlex.quote(ROOT)} || exit 31
+test -f wp-config.php && test -f wp-admin/index.php && test -f index.php || exit 32
+command -v tar || exit 33
+command -v gzip || exit 34
+command -v grep || exit 35
+if command -v wp; then
+    provider=wp
 else
-    test -f "$HOME/.pulsanalys.cnf"
-    mysqldump --defaults-file="$HOME/.pulsanalys.cnf" --single-transaction --quick --no-tablespaces -- {shlex.quote(os.getenv('DB_NAME') or '')} > "$dest/mysql.sql"
+    provider=mysql
+    command -v mysqldump || exit 36
+    test -r "$HOME/.pulsanalys.cnf" || exit 37
+    test -n {db} || exit 38
 fi
-grep -q 'CREATE TABLE .*options' "$dest/mysql.sql"
-grep -q 'CREATE TABLE .*posts' "$dest/mysql.sql"
-gzip "$dest/mysql.sql"
-gzip -t "$dest/mysql.sql.gz"
-touch "$dest/complete"
+dest={shlex.quote(PRIVATE)}/backup-{version}
+mkdir "$dest" || exit 39
+tar --exclude=./pa-releases -czf "$dest/wordpress.tar.gz" . || exit 40
+tar -tzf "$dest/wordpress.tar.gz" || exit 41
+if test "$provider" = wp; then
+    wp --skip-plugins --skip-themes db export "$dest/mysql.sql" --single-transaction --quick || exit 42
+else
+    mysqldump --defaults-file="$HOME/.pulsanalys.cnf" --single-transaction --quick --no-tablespaces -- {db} > "$dest/mysql.sql" || exit 43
+fi
+grep -q 'CREATE TABLE .*options' "$dest/mysql.sql" || exit 44
+grep -q 'CREATE TABLE .*posts' "$dest/mysql.sql" || exit 45
+gzip "$dest/mysql.sql" || exit 46
+gzip -t "$dest/mysql.sql.gz" || exit 47
+touch "$dest/complete" || exit 48
 """
     _, out, _ = client.exec_command("(" + cmd + ") >/dev/null 2>&1", timeout=1800)
-    if out.channel.recv_exit_status() != 0:
-        raise RuntimeError("Private backup failed. Check disk, tar, gzip and WP-CLI or MySQL settings.")
+    status = out.channel.recv_exit_status()
+    errors = {
+        31: "SSH cannot enter the configured webroot",
+        32: "Required WordPress files missing in SSH webroot",
+        33: "tar missing from SSH PATH",
+        34: "gzip missing from SSH PATH",
+        35: "grep missing from SSH PATH",
+        36: "Neither wp nor mysqldump found in non-interactive SSH PATH",
+        37: "No wp command. Create readable ~/.pulsanalys.cnf (mode 600) per docs/ONECOM.md",
+        38: "No wp command. Set ONECOM_DB_NAME in GitHub environment onecom",
+        39: "Cannot create private backup folder. Check permissions, quota and existing run ID",
+        40: "tar creation failed. Check disk quota, readability and files changing during backup",
+        41: "WordPress archive verification failed",
+        42: "WP-CLI db export failed. Check wp db check and mysqldump availability",
+        43: "mysqldump failed. Check private client config, database grants, disk and --no-tablespaces support",
+        44: "SQL dump lacks WordPress options table",
+        45: "SQL dump lacks WordPress posts table",
+        46: "SQL compression failed. Check disk quota",
+        47: "Compressed SQL verification failed",
+        48: "Cannot write private backup completion marker",
+    }
+    if status:
+        reason = errors.get(status, "Unexpected SSH or shell failure")
+        raise RuntimeError(f"Backup stopped ({status}): {reason}")
 
 
 def upload(s, version):
