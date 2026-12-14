@@ -135,6 +135,31 @@ class Cases(unittest.TestCase):
         self.run_action("rollback")
         self.assertEqual(Path(m.RULES).read_bytes(), b"WordPress rules")
 
+    def test_backup_diagnostics(self):
+        for status, phrase in [(37, "pulsanalys.cnf"), (38, "ONECOM_DB_NAME"),
+                               (40, "tar creation"), (42, "WP-CLI"), (43, "mysqldump"),
+                               (47, "verification"), (-1, "SSH")]:
+            self.client.exec_command.return_value[1].channel.recv_exit_status.return_value = status
+            with self.assertRaisesRegex(RuntimeError, phrase):
+                m.backup(self.client, "1-1")
+
+    def test_mysql_preflight(self):
+        tools = Path("../tools").resolve()
+        tools.mkdir()
+        for name in ("tar", "gzip", "grep", "mysqldump"):
+            (tools/name).symlink_to("/bin/true")
+        home = tools.parent
+        with patch.dict(os.environ, DB_NAME=""):
+            m.backup(self.client, "1-1")
+        cmd = self.client.exec_command.call_args.args[0]
+        for code in (37, 38):
+            result = subprocess.run(["/bin/sh", "-c", cmd], capture_output=True,
+                                    env={"HOME": str(home), "PATH": str(tools)})
+            self.assertEqual(result.returncode, code)
+            self.assertEqual(result.stdout + result.stderr, b"")
+            self.assertFalse(Path(m.PRIVATE).exists())
+            (home / ".pulsanalys.cnf").touch()
+
     def test_archive(self):
         script = Path("../wp").resolve()
         script.write_text("""#!/bin/sh
