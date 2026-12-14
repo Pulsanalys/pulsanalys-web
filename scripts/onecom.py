@@ -202,7 +202,7 @@ def deploy(s, client):
     if action == "verify":
         print("Read-only verification passed")
         return
-    if action not in ("publish", "rollback") or required("APPROVED_URL") != URL:
+    if action not in ("publish", "rollback", "backup") or required("APPROVED_URL") != URL:
         raise ValueError("Unapproved action")
     previous = read(s, RULES) if exists(s, RULES) else None
     original = PRIVATE + "/original"
@@ -210,6 +210,7 @@ def deploy(s, client):
         required("PUBLIC_TURNSTILE_SITE_KEY")
         if required("PUBLIC_STAGING") != "false" or get("/api/bokning")[:2] != (405, "POST"):
             raise RuntimeError("Production indexing or booking route not ready")
+    if action in ("publish", "backup"):
         version = required("GITHUB_RUN_ID") + "-" + required("GITHUB_RUN_ATTEMPT")
         if not re.fullmatch(ID, version):
             raise ValueError("Invalid release ID")
@@ -225,7 +226,9 @@ def deploy(s, client):
     else:
         version = required("TARGET")
         if not exists(s, PRIVATE, True):
-            raise ValueError("Missing backup directory")
+            raise ValueError("Missing backup directory. Run Backup one.com first if WordPress is still active.")
+        if not exists(s, original):
+            raise ValueError("Missing WordPress routing snapshot. Check the last backup job.")
     saved = read(s, original)
     if saved[:32] != digest or saved[32:33] not in (b"0", b"1"):
         raise ValueError("Backup does not match domain")
@@ -234,6 +237,11 @@ def deploy(s, client):
         match = re.match(rb"# PulsAnalys ([0-9]+-[0-9]+)\n", previous or b"")
         if not match or previous != rules(match[1].decode()):
             raise ValueError("Unmanaged .htaccess changes; inspect before switching")
+    if action == "backup":
+        if (read(s, RULES) if exists(s, RULES) else None) != previous:
+            raise RuntimeError("Routing changed during backup")
+        print("Private WordPress archive and SQL export complete:", version)
+        return
     if action == "publish":
         upload(s, version)
     elif version != "wordpress":
@@ -242,6 +250,10 @@ def deploy(s, client):
     if (read(s, RULES) if exists(s, RULES) else None) != previous:
         raise RuntimeError("Configuration changed during preparation")
     target = baseline if version == "wordpress" else rules(version)
+    if action == "rollback" and target == previous:
+        health(s, version)
+        print("Already active. No routing changes:", version)
+        return
     switch(s, target)
     try:
         health(s, version)
