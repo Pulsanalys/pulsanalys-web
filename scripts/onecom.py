@@ -107,6 +107,7 @@ def backup(client, version):
     cmd = f"""
 set -eu
 umask 077
+export LC_ALL=C
 cd {shlex.quote(ROOT)} || exit 31
 test -f wp-config.php && test -f wp-admin/index.php && test -f index.php || exit 32
 command -v tar || exit 33
@@ -122,10 +123,27 @@ else
 fi
 dest={shlex.quote(PRIVATE)}/backup-{version}
 mkdir "$dest" || exit 39
-tar --exclude=./pa-releases -czf "$dest/wordpress.tar.gz" . || exit 40
-tar -tzf "$dest/wordpress.tar.gz" || exit 41
+# Only discard partial output from the new directory we created.
+cleanup() {{
+    if ! test -f "$dest/complete"; then
+        rm -f "$dest/mysql.sql" "$dest/mysql.sql.gz" "$dest/wordpress.tar.gz"
+    fi
+    rm -f "$dest/db.err" "$dest/tar.err"
+    rmdir "$dest" 2>/dev/null || true
+}}
+trap cleanup EXIT
 if test "$provider" = wp; then
-    wp --skip-plugins --skip-themes db export "$dest/mysql.sql" --single-transaction --quick || exit 42
+    set -- --single-transaction --quick
+    if mysqldump --no-defaults --help 2>/dev/null | grep -q -- '--no-tablespaces'; then
+        set -- "$@" --no-tablespaces
+    fi
+    if ! wp --skip-plugins --skip-themes db export "$dest/mysql.sql" "$@" 2>"$dest/db.err"; then
+        grep -qi 'access denied' "$dest/db.err" && exit 51
+        grep -Eqi 'connect to|connection refused|unknown server host' "$dest/db.err" && exit 52
+        grep -Eqi 'privilege|permission denied' "$dest/db.err" && exit 53
+        grep -Eqi 'not found|no such file' "$dest/db.err" && exit 54
+        exit 42
+    fi
 else
     mysqldump --defaults-file="$HOME/.pulsanalys.cnf" --single-transaction --quick --no-tablespaces -- {db} > "$dest/mysql.sql" || exit 43
 fi
@@ -133,6 +151,20 @@ grep -q 'CREATE TABLE .*options' "$dest/mysql.sql" || exit 44
 grep -q 'CREATE TABLE .*posts' "$dest/mysql.sql" || exit 45
 gzip "$dest/mysql.sql" || exit 46
 gzip -t "$dest/mysql.sql.gz" || exit 47
+for attempt in 1 2 3; do
+    if tar --exclude=./pa-releases -czf "$dest/wordpress.tar.gz" . 2>"$dest/tar.err"; then
+        break
+    else
+        rc=$?
+    fi
+    grep -Eqi 'quota exceeded|no space left|file too large' "$dest/tar.err" && exit 55
+    grep -qi 'permission denied' "$dest/tar.err" && exit 56
+    test "$rc" = 1 || exit 40
+    grep -Eq 'file changed as we read it|file removed before we read it' "$dest/tar.err" || exit 40
+    test "$attempt" != 3 || exit 57
+    sleep 2
+done
+tar -tzf "$dest/wordpress.tar.gz" || exit 41
 touch "$dest/complete" || exit 48
 """
     _, out, _ = client.exec_command("(" + cmd + ") >/dev/null 2>&1", timeout=1800)
@@ -156,6 +188,13 @@ touch "$dest/complete" || exit 48
         46: "SQL compression failed. Check disk quota",
         47: "Compressed SQL verification failed",
         48: "Cannot write private backup completion marker",
+        51: "WP-CLI database access denied. Check database account and grants",
+        52: "WP-CLI could not connect to MySQL. Check DB_HOST and socket",
+        53: "WP-CLI export lacks privileges or filesystem permissions",
+        54: "WP-CLI export could not find a required file or executable",
+        55: "tar reached a storage or file size limit",
+        56: "tar permission denied. Check file readability and destination permissions",
+        57: "Files changed during all three attempts. Retry during a quiet period",
     }
     if status:
         reason = errors.get(status, "Unexpected SSH or shell failure")

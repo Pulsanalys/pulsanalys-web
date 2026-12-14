@@ -160,6 +160,34 @@ class Cases(unittest.TestCase):
             self.assertFalse(Path(m.PRIVATE).exists())
             (home / ".pulsanalys.cnf").touch()
 
+    def test_retry_changed_file(self):
+        real_tar = shutil.which("tar")
+        fake = Path("../tar")
+        fake.write_text(f"""#!/bin/sh
+if ! test -f ../changed; then
+    touch ../changed
+    echo 'file changed as we read it' >&2
+    exit 1
+fi
+exec {real_tar} "$@"
+""")
+        fake.chmod(0o700)
+        self.test_archive()
+        self.assertTrue(Path("../changed").exists())
+
+    def test_db_failure_private(self):
+        wp = Path("../wp").resolve()
+        wp.write_text("#!/bin/sh\necho 'access denied' >&2\ntouch \"$5\"\nexit 1\n")
+        wp.chmod(0o700)
+        os.mkdir(m.PRIVATE)
+        m.backup(self.client, "1-1")
+        cmd = self.client.exec_command.call_args.args[0]
+        with patch.dict(os.environ, PATH=str(wp.parent) + ":" + os.environ["PATH"]):
+            result = subprocess.run(["/bin/sh", "-c", cmd], capture_output=True)
+        self.assertEqual(result.returncode, 51)
+        self.assertEqual(result.stderr + result.stdout, b"")
+        self.assertEqual(os.listdir(m.PRIVATE), [])
+
     def test_archive(self):
         script = Path("../wp").resolve()
         script.write_text("""#!/bin/sh
