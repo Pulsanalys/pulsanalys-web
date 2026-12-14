@@ -79,6 +79,24 @@ class Cases(unittest.TestCase):
             self.run_action("verify")
         self.backup.assert_not_called()
 
+    def test_initial_backup(self):
+        del os.environ["PUBLIC_TURNSTILE_SITE_KEY"]
+        with patch.object(m, "switch") as switch:
+            self.run_action("backup")
+            self.backup.assert_called_once()
+            self.assertFalse(Path(m.PUBLIC).exists())
+            self.run_action("rollback")
+            switch.assert_not_called()
+        self.assertEqual(Path(m.RULES).read_bytes(), b"WordPress rules")
+
+    def test_failed_initial_backup(self):
+        self.backup.side_effect = RuntimeError("export failed")
+        with self.assertRaises(RuntimeError):
+            self.run_action("backup")
+        self.assertFalse((Path(m.PRIVATE)/"original").exists())
+        with self.assertRaisesRegex(ValueError, "Missing WordPress"):
+            self.run_action("rollback")
+
     def test_verify(self):
         self.run_action("verify")
         self.backup.assert_not_called()
