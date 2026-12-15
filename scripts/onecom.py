@@ -1,4 +1,5 @@
 """Verify the document root before deploying the static Astro build."""
+import json
 import os
 import socket
 import time
@@ -11,6 +12,7 @@ from http.client import HTTPSConnection
 import shlex
 import secrets
 import hashlib
+from onecom_web import apache_rules
 
 URL = "https://pulsanalys.se"
 ROOT = "/customers/f/3/1/cohcslez0/webroots/www"
@@ -76,14 +78,27 @@ def switch(s, data):
     s.posix_rename(temp, RULES)
 
 
-def rules(version):
+def rules(version, legacy=False):
     base = PUBLIC + "/" + version
-    return f"""# PulsAnalys {version}
+    if legacy:
+        return f"""# PulsAnalys {version}
 DirectoryIndex index.html
 ErrorDocument 404 /404.html
 RewriteEngine On
 RewriteRule ^(onecom-target[.]txt|google96a48ca104615c05[.]html)$ - [END]
 RewriteRule ^pa-releases/ - [F]
+RewriteRule ^(.*[/])?$ {base}/$1index.html [END]
+RewriteRule ^(.+)$ {base}/$1 [END]
+""".encode()
+    return f"""# PulsAnalys {version}
+DirectoryIndex index.html
+ErrorDocument 404 /404.html
+RewriteEngine On
+RewriteRule ^(onecom-target[.]txt|google96a48ca104615c05[.]html)$ - [END]
+RewriteRule ^pa-releases(?:/|$) - [F,NC]
+{apache_rules(base)}
+RewriteCond %{{DOCUMENT_ROOT}}/{base}/$1/index.html -f
+RewriteRule ^([A-Za-z0-9_/-]*[A-Za-z0-9_-])$ /$1/ [R=301,END]
 RewriteRule ^(.*[/])?$ {base}/$1index.html [END]
 RewriteRule ^(.+)$ {base}/$1 [END]
 """.encode()
@@ -98,7 +113,22 @@ def health(s, version):
     for path in ("/", "/en/", "/utbildningar-och-forelasningar/", "/data/events.json"):
         status, _, body = get(path)
         filename = path + ("index.html" if path.endswith("/") else "")
-        if status != 200 or not body or body != read(s, PUBLIC + "/" + version + filename):
+        base = PUBLIC + "/" + version
+        source = read(s, base + filename)
+        if path == "/data/events.json" and exists(s, base + "/events.php"):
+            events = json.loads(body)
+            valid = isinstance(events, list) and all(
+                isinstance(e, dict) and isinstance(e.get("legacyId"), int)
+                and e.get("slug") == f"event-{e['legacyId']}" and e["legacyId"] > 0 for e in events)
+            if valid and events:
+                slug = events[0]["slug"]
+                code, _, detail = get("/utbildningar-och-forelasningar/" + slug + "/")
+                valid = code == 200 and slug.encode() in detail and b"__PA_" not in detail and b"pa-event-template" not in detail
+        elif re.search(rb"__PA_(list|next|count)_", source):
+            valid = body.endswith(f"<!--pa-release:{version}-->".encode()) and b"__PA_" not in body
+        else:
+            valid = source == body
+        if status != 200 or not body or not valid:
             raise RuntimeError("Unexpected content at " + path)
     if get("/api/bokning")[:2] != (405, "POST"):
         raise RuntimeError("Booking route unavailable")
@@ -213,14 +243,22 @@ touch "$dest/complete" || exit 48
 
 def upload(s, version):
     dist = Path("dist")
-    for name in ("index.html", "en/index.html", "404.html", "data/events.json",
-                 "utbildningar-och-forelasningar/index.html"):
+    for name in ("booking-fields.json", "index.html", "en/index.html", "404.html", "data/events.json",
+                 "utbildningar-och-forelasningar/pa-event-template/index.html", "utbildningar-och-forelasningar/index.html"):
         if not (dist / name).is_file():
             raise ValueError("Missing " + name)
     mkdir(s, PUBLIC)
     target = PUBLIC + "/" + version
     s.mkdir(target)
     s.chmod(target, 0o755)
+    # No key in the build output or public directory. PHP reads a version-specific file.
+    key_path = PRIVATE + "/turnstile-" + version
+    config = dict(turnstile=required("TURNSTILE_SECRET_KEY"), name=required("DB_NAME"),
+                  user=required("DB_USER"), password=required("DB_PASSWORD"))
+    write(s, key_path, json.dumps(config).encode())
+    write(s, target + "/events.php", Path(__file__).with_name("events.php").read_bytes(), 0o644)
+    handler = Path(__file__).with_name("booking.php").read_text()
+    write(s, target + "/booking.php", handler.replace("__PRIVATE_KEY_PATH__", key_path).encode(), 0o644)
     for path in sorted(dist.rglob("*")):
         name = path.relative_to(dist).as_posix()
         if path.is_symlink() or path.name.startswith("."):
@@ -261,6 +299,9 @@ def prune(s, active):
                 continue
             if exists(s, directory, True):
                 remove_tree(directory)
+        key_path = PRIVATE + "/turnstile-" + v
+        if exists(s, key_path):
+            s.remove(key_path)
         s.remove(PRIVATE + "/ok-" + v)
 
 
@@ -326,8 +367,13 @@ def deploy():
         original = PRIVATE + "/original"
         if action == "publish":
             required("PUBLIC_TURNSTILE_SITE_KEY")
-            if required("PUBLIC_STAGING") != "false" or get("/api/bokning")[:2] != (405, "POST"):
-                raise RuntimeError("Production indexing or booking route not ready")
+            required("TURNSTILE_SECRET_KEY")
+            required("DB_USER")
+            required("DB_PASSWORD")
+            if not re.fullmatch(r"[a-zA-Z0-9_]+", required("DB_NAME")):
+                raise ValueError("Invalid DB_NAME")
+            if required("PUBLIC_STAGING") != "false":
+                raise RuntimeError("Production indexing not enabled")
         if action in ("publish", "backup"):
             version = required("GITHUB_RUN_ID") + "-" + required("GITHUB_RUN_ATTEMPT")
             if not re.fullmatch(ID, version):
@@ -371,6 +417,15 @@ def deploy():
         return finish(fresh, action, version, previous, digest, original)
 
 
+def release_rules(s, version):
+    # Use the exact redirects and headers shipped with that release.
+    path = PRIVATE + "/ok-" + version
+    saved = read(s, path) if exists(s, path) else None
+    if saved and saved.startswith(f"# PulsAnalys {version}\n".encode()):
+        return saved
+    return rules(version, legacy=saved == b"ok")
+
+
 def finish(s, action, version, previous, digest, original):
     saved = read(s, original)
     if saved[:32] != digest or saved[32:33] not in (b"0", b"1"):
@@ -378,7 +433,7 @@ def finish(s, action, version, previous, digest, original):
     baseline = saved[33:] if saved[32:33] == b"1" else None
     if previous != baseline:
         match = re.match(rb"# PulsAnalys ([0-9]+-[0-9]+)\n", previous or b"")
-        if not match or previous != rules(match[1].decode()):
+        if not match or previous != release_rules(s, match[1].decode()):
             raise ValueError("Unmanaged .htaccess changes; inspect before switching")
     if action == "backup":
         if (read(s, RULES) if exists(s, RULES) else None) != previous:
@@ -392,7 +447,7 @@ def finish(s, action, version, previous, digest, original):
             raise ValueError("Choose wordpress or a retained release ID")
     if (read(s, RULES) if exists(s, RULES) else None) != previous:
         raise RuntimeError("Configuration changed during preparation")
-    target = baseline if version == "wordpress" else rules(version)
+    target = baseline if version == "wordpress" else release_rules(s, version)
     if action == "rollback" and target == previous:
         health(s, version)
         print("Already active. No routing changes:", version)
@@ -401,7 +456,7 @@ def finish(s, action, version, previous, digest, original):
     try:
         health(s, version)
         if action == "publish":
-            write(s, PRIVATE + "/ok-" + version, b"ok")
+            save_initial(s, PRIVATE + "/ok-" + version, target)
     except Exception:
         if version != "wordpress":
             switch(s, previous)
