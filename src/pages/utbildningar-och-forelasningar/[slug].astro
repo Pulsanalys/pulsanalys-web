@@ -6,14 +6,22 @@ import BookingForm from "../../components/BookingForm.astro";
 import { toBookable, upcomingEvents, type EventEntry } from "../../lib/events.ts";
 
 export async function getStaticPaths() {
+  if (import.meta.env.PUBLIC_ONECOM_EVENTS === "true") {
+    return [{ params: { slug: "pa-event-template" }, props: { entry: null } }];
+  }
   const events = await upcomingEvents();
   return events.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }
 
-const { entry } = Astro.props as { entry: EventEntry };
-const event = toBookable(entry);
-const { Content } = await render(entry);
-const d = entry.data;
+const { entry } = Astro.props as { entry: EventEntry | null };
+const event = entry ? toBookable(entry) : {
+  title: "__PA_TITLE__", slug: "pa-event-template", dateLabel: "__PA_DATE__", start: "",
+  time: "__PA_TIME__", place: "__PA_PLACE__", price: "__PA_PRICE__", booking: "bindande" as const,
+};
+const Content = entry ? (await render(entry)).Content : null;
+const d = entry?.data ?? {
+  ...event, leader: { name: "__PA_CONTACT__", phone: "__PA_PHONE__" }, terms: "",
+};
 ---
 
 <Base title={`${d.title}, ${event.dateLabel}`.length > 44 ? `${d.title} | PulsAnalys` : `${d.title}, ${event.dateLabel} | PulsAnalys`}
@@ -27,13 +35,13 @@ const d = entry.data;
         <div><dt>Tid</dt><dd>{d.time}</dd></div>
         <div><dt>Plats</dt><dd>{d.place}</dd></div>
         {d.price && <div><dt>Pris</dt><dd>{d.price}</dd></div>}
-        <div><dt>Kontakt</dt><dd>{d.leader.name}, <a href={`tel:+46${d.leader.phone.replace(/\D/g, "").replace(/^0/, "")}`}>{d.leader.phone}</a></dd></div>
+        <div><dt>Kontakt</dt><dd>{d.leader.name}, <a href={entry ? `tel:+46${d.leader.phone.replace(/\D/g, "").replace(/^0/, "")}` : "tel:__PA_TEL__"}>{d.leader.phone}</a></dd></div>
       </dl>
     </div>
   </section>
   <section class="section">
     <article class="wrap event-layout">
-      <div class="prose"><Content /></div>
+      <div class="prose">{Content ? <Content /> : "__PA_DESCRIPTION__"}</div>
       <BookingForm event={event} terms={d.terms} />
     </article>
   </section>
