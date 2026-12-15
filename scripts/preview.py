@@ -33,11 +33,49 @@ def verify_domain(s):
         s.remove(name)
 
 
+def locate_private(s):
+    # The SSH home alias may not exist inside the web PHP environment.
+    home = PurePosixPath(m.PRIVATE)
+    customer = PurePosixPath(m.ROOT).parent.parent
+    paths = [str(home), str(customer / "users" / home.parent.name / home.name)]
+    name = "preview-check-" + secrets.token_hex(12)
+    token = secrets.token_hex(24)
+    probe = name + ".php"
+    # This file contains no credentials. Compare hashes of a temporary marker only.
+    php = """<?php
+    header('Cache-Control: no-store');
+    if (!extension_loaded('pdo_mysql')) exit('pdo');
+    foreach (%s as $i => $path) {
+        if (@hash_file('sha256', $path . '/%s') === '%s') exit('ok-' . $i);
+    }
+    exit('private');
+    """ % (json.dumps(paths), name, m.hashlib.sha256(token.encode()).hexdigest())
+    marker = m.PRIVATE + "/" + name
+    m.write(s, marker, token.encode())
+    try:
+        m.write(s, probe, php.encode(), 0o644)
+        try:
+            code, _, body = m.get("/" + probe)
+        finally:
+            s.remove(probe)
+    finally:
+        s.remove(marker)
+    if code == 200 and body in (b"ok-0", b"ok-1"):
+        return paths[int(body[-1:])]
+    if body == b"pdo":
+        raise RuntimeError("Enable PDO MySQL on the preview subdomain")
+    if body == b"private":
+        raise RuntimeError("Web PHP cannot read the private SSH home through either alias")
+    raise RuntimeError(f"Web PHP probe failed with HTTP {code}")
+
+
 def verify_pages(version):
     for path in ("/", CALENDAR):
         code, _, body = m.get(path)
         if code != 200 or b"__PA_" in body or not body.endswith(f"<!--pa-release:{version}-->".encode()):
-            raise RuntimeError("Check web PHP, private config and database access on " + path)
+            unresolved = b"__PA_" in body
+            api_status = m.get("/data/events.json")[0]
+            raise RuntimeError(f"{path} HTTP {code}, unresolved placeholders={unresolved}, API HTTP {api_status}")
     status, _, body = m.get("/data/events.json")
     events = json.loads(body)
     if status != 200 or not isinstance(events, list) or not events:
@@ -70,16 +108,17 @@ def main():
         if previous is not None and not previous.startswith(PREFIX):
             raise ValueError("Refusing unmanaged preview rules")
         verify_domain(s)
+        private = locate_private(s)
         rules = m.rules(version).replace(b"RewriteEngine On", b"""RewriteEngine On
 RewriteCond %{HTTP_HOST} !^preview[.]pulsanalys[.]se$ [NC,OR]
 RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$
 RewriteRule ^ - [F,END]
 Header always set X-Robots-Tag "noindex, nofollow"
-RewriteRule ^preview-check-[a-f0-9]{24}[.]txt$ - [END]""", 1)
+RewriteRule ^preview-check-[a-f0-9]{24}[.](?:txt|php)$ - [END]""", 1)
         if previous is None:
             previous = PREFIX + b"guard\nRewriteEngine On\nRewriteRule ^pa-releases(?:/|$) - [F,NC]\n"
             m.write(s, m.RULES, previous, 0o644)
-        m.upload(s, version, preview=True)
+        m.upload(s, version, preview=True, php_private=private)
         if (m.read(s, m.RULES) if m.exists(s, m.RULES) else None) != previous:
             raise RuntimeError("Preview routing changed during upload")
         m.switch(s, rules)
