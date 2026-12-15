@@ -9,10 +9,10 @@ permissions:
 concurrency: onecom-web
 jobs:
   deploy:
-    # Only the initial merge from this exact main revision starts a preview automatically.
+    # Only the preview fix from this exact main revision starts a preview automatically.
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.before == '438b1fc20dbdf75d9bf7fad0ae479bd3f02961a5')
+      (github.event_name == 'workflow_dispatch' || github.event.before == '32b1448150fdbb84cfc0be01bec61ec99c32b241')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: onecom
