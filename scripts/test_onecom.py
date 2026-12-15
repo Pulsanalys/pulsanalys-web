@@ -73,10 +73,10 @@ class Cases(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, ROOT=str(root), SITE_URL=m.URL, ACTION="publish",
                                      APPROVED_URL=m.URL, PUBLIC_STAGING="false",
                                      GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1",
-                                     PUBLIC_TURNSTILE_SITE_KEY="test"))
+                                     PUBLIC_TURNSTILE_SITE_KEY="test", TURNSTILE_SECRET_KEY="test-private-key"))
         Path("onecom-target.txt").write_bytes(b"a"*32)
         Path(".htaccess").write_bytes(b"WordPress rules")
-        for name in ("index.php", "wp-admin/index.php", "wp-config.php", "dist/index.html",
+        for name in ("index.php", "wp-admin/index.php", "wp-config.php", "dist/index.html", "dist/booking-fields.json",
                      "dist/en/index.html", "dist/404.html", "dist/data/events.json",
                      "dist/utbildningar-och-forelasningar/index.html"):
             p = Path(name)
@@ -141,6 +141,32 @@ class Cases(unittest.TestCase):
         os.environ["ROOT"] = "/wrong"
         with self.assertRaisesRegex(ValueError, "Unexpected destination"):
             self.run_action("verify")
+        self.backup.assert_not_called()
+
+    def test_booking_release(self):
+        self.run_action()
+        base = Path(m.PUBLIC)/"1-1"
+        self.assertEqual((Path(m.PRIVATE)/"turnstile-1-1").read_text(), "test-private-key")
+        handler = (base/"booking.php").read_text()
+        self.assertNotIn("test-private-key", handler)
+        self.assertNotIn("__PRIVATE_KEY_PATH__", handler)
+        config = Path(m.RULES).read_text()
+        self.assertIn("api/bokning", config)
+        self.assertIn("pa-releases/1-1/booking.php", config)
+        self.assertIn("/blogg/$3/", config)
+        self.assertIn("Content-Security-Policy", config)
+
+    def test_php_unavailable_restores_wordpress(self):
+        self.get.side_effect = lambda path: (503, None, b"") if path == "/api/bokning" else self.http(path)
+        with self.assertRaisesRegex(RuntimeError, "Booking route"):
+            self.run_action()
+        self.assertEqual(Path(m.RULES).read_bytes(), b"WordPress rules")
+        self.assertFalse((Path(m.PRIVATE)/"ok-1-1").exists())
+
+    def test_missing_secret(self):
+        del os.environ["TURNSTILE_SECRET_KEY"]
+        with self.assertRaisesRegex(ValueError, "TURNSTILE_SECRET_KEY"):
+            self.run_action()
         self.backup.assert_not_called()
 
     def test_initial_backup(self):
