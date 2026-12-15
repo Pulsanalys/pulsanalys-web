@@ -11,6 +11,32 @@ from unittest.mock import patch, Mock
 import onecom as m
 
 
+class ConnectionTests(unittest.TestCase):
+    @patch("onecom.time.sleep")
+    @patch("onecom.socket.create_connection")
+    def test_timeout_then_success(self, connect, sleep):
+        sock = Mock()
+        connect.side_effect = [TimeoutError(), sock]
+        self.assertIs(m.connect_tcp("example.test"), sock)
+        self.assertEqual(connect.call_count, 2)
+        connect.assert_called_with(("example.test", 22), timeout=20)
+        sleep.assert_called_once_with(5)
+
+    @patch("onecom.time.sleep")
+    @patch("onecom.socket.create_connection", side_effect=TimeoutError)
+    def test_bounded_timeout(self, connect, sleep):
+        with self.assertRaisesRegex(TimeoutError, "3 attempts"):
+            m.connect_tcp("example.test")
+        self.assertEqual(connect.call_count, 3)
+        self.assertEqual([x.args[0] for x in sleep.call_args_list], [5, 10])
+
+    @patch("onecom.socket.create_connection", side_effect=ConnectionRefusedError)
+    def test_no_retry_other_errors(self, connect):
+        with self.assertRaises(ConnectionRefusedError):
+            m.connect_tcp("example.test")
+        connect.assert_called_once()
+
+
 class Local:
     def chdir(self, path):
         assert path == m.ROOT
