@@ -10,8 +10,9 @@ interface Props {
 const { event, terms } = Astro.props;
 // Public site key for the "pulsanalys-web" Turnstile widget. The corresponding secret is used only on the server.
 const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "0x4AAAAAAGEOSsuUBie8k7i-";
-const heading = event.booking === "intresseanmalan" ? "Anmäl ditt intresse" : "Anmäl dig";
-const submitLabel = event.booking === "intresseanmalan" ? "Skicka intresseanmälan" : "Skicka anmälan";
+const live = import.meta.env.PUBLIC_ONECOM_EVENTS === "true";
+const heading = live ? "__PA_HEADING__" : event.booking === "intresseanmalan" ? "Anmäl ditt intresse" : "Anmäl dig";
+const submitLabel = live ? "__PA_SUBMIT__" : event.booking === "intresseanmalan" ? "Skicka intresseanmälan" : "Skicka anmälan";
 ---
 
 <section class="booking" id="bokning" aria-labelledby="bokning-rubrik">
@@ -33,6 +34,9 @@ const submitLabel = event.booking === "intresseanmalan" ? "Skicka intresseanmäl
     <p class="required-hint">Fält markerade med <span aria-hidden="true">*</span><span class="visually-hidden">stjärna</span> är obligatoriska.</p>
 
     <div class="fields">
+      {live && <div class="field"><label for="f-address">Adress</label>
+        <input id="f-address" name="address" maxlength="255" autocomplete="street-address" />
+      </div>}
       {FIELDS.map((field) => (
         <div class="field" data-field={field.name}>
           <label for={`f-${field.name}`}>
@@ -63,7 +67,7 @@ const submitLabel = event.booking === "intresseanmalan" ? "Skicka intresseanmäl
     <div class="cf-turnstile" data-sitekey={siteKey} data-language="sv" data-action="booking"></div>
 
     <p class="terms">{terms}</p>
-    <p class="privacy">Vi använder uppgifterna bara för att hantera din anmälan och sparar dem inte på webbplatsen. Läs mer i vår <a href="/integritetspolicy/">integritetspolicy</a>.</p>
+    <p class="privacy">{live ? "Vi sparar uppgifterna i vårt bokningssystem för att hantera din anmälan." : "Vi använder uppgifterna för att hantera din anmälan."} Läs mer i vår <a href="/integritetspolicy/">integritetspolicy</a>.</p>
 
     <noscript>
       <p class="notice notice-error">Formuläret behöver JavaScript. Du kan också anmäla dig genom att mejla <a href="mailto:info@pulsanalys.se">info@pulsanalys.se</a>.</p>
