@@ -3,6 +3,8 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import secrets
+import os
+import shlex
 import onecom as m
 
 HOST = "preview.pulsanalys.se"
@@ -33,40 +35,38 @@ def verify_domain(s):
         s.remove(name)
 
 
-def locate_private(s):
-    # The SSH home alias may not exist inside the web PHP environment.
-    home = PurePosixPath(m.PRIVATE)
-    customer = PurePosixPath(m.ROOT).parent.parent
-    paths = [str(home), str(customer / "users" / home.parent.name / home.name)]
-    name = "preview-check-" + secrets.token_hex(12)
-    token = secrets.token_hex(24)
-    probe = name + ".php"
-    # This file contains no credentials. Compare hashes of a temporary marker only.
-    php = """<?php
-    header('Cache-Control: no-store');
-    if (!extension_loaded('pdo_mysql')) exit('pdo');
-    foreach (%s as $i => $path) {
-        if (@hash_file('sha256', $path . '/%s') === '%s') exit('ok-' . $i);
-    }
-    exit('private');
-    """ % (json.dumps(paths), name, m.hashlib.sha256(token.encode()).hexdigest())
-    marker = m.PRIVATE + "/" + name
-    m.write(s, marker, token.encode())
-    try:
-        m.write(s, probe, php.encode(), 0o644)
-        try:
-            code, _, body = m.get("/" + probe)
-        finally:
-            s.remove(probe)
-    finally:
-        s.remove(marker)
-    if code == 200 and body in (b"ok-0", b"ok-1"):
-        return paths[int(body[-1:])]
-    if body == b"pdo":
-        raise RuntimeError("Enable PDO MySQL on the preview subdomain")
-    if body == b"private":
-        raise RuntimeError("Web PHP cannot read the private SSH home through either alias")
-    raise RuntimeError(f"Web PHP probe failed with HTTP {code}")
+def snapshot(client):
+    host = os.getenv("DB_HOST_OVERRIDE") or "localhost"
+    if not re.fullmatch(r"[a-zA-Z0-9.-]+", host):
+        raise ValueError("Invalid database host")
+    config = dict(host=host, name=m.required("DB_NAME"), user=m.required("DB_USER"),
+                  password=m.required("DB_PASSWORD"))
+    source = Path(__file__).with_name("events.php").read_text().removeprefix("<?php").strip()
+    program = source + """
+    $cfg = json_decode(stream_get_contents(STDIN), true, 8, JSON_THROW_ON_ERROR);
+    $db = new PDO('mysql:host=' . $cfg['host'] . ';dbname=' . $cfg['name'] . ';charset=utf8mb4',
+        $cfg['user'], $cfg['password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_TIMEOUT=>5]);
+    $db->exec('START TRANSACTION READ ONLY');
+    $events = array_values(array_filter(upcoming($db),
+        static fn($e) => in_array($e['language'], [0,1], true)));
+    $db->exec('ROLLBACK');
+    echo json_encode($events, JSON_THROW_ON_ERROR);
+    """
+    stdin, stdout, _ = client.exec_command(
+        "php -d display_errors=0 -d log_errors=0 -r " + shlex.quote(program), timeout=30)
+    stdin.write(json.dumps(config).encode())
+    stdin.flush()
+    stdin.channel.shutdown_write()
+    raw = stdout.read()
+    if stdout.channel.recv_exit_status():
+        raise RuntimeError("Read-only calendar export failed")
+    events = json.loads(raw)
+    if not isinstance(events, list) or not events:
+        raise RuntimeError("Missing upcoming events")
+    Path("dist/data/events.json").write_bytes(raw)
+    print("Public event snapshot created. Upcoming 2027 IDs:",
+          [e["legacyId"] for e in events if e["start"].startswith("2027-")])
 
 
 def verify_pages(version):
@@ -102,23 +102,23 @@ def main():
     if b'data-preview="yes"' not in Path("dist" + CALENDAR + "pa-event-template/index.html").read_bytes():
         raise ValueError("Expected test-only form")
     m.URL = URL
-    with m.session() as (s, _):
+    with m.session() as (s, client):
         select_root(s)
         previous = m.read(s, m.RULES) if m.exists(s, m.RULES) else None
         if previous is not None and not previous.startswith(PREFIX):
             raise ValueError("Refusing unmanaged preview rules")
         verify_domain(s)
-        private = locate_private(s)
+        snapshot(client)
         rules = m.rules(version).replace(b"RewriteEngine On", b"""RewriteEngine On
 RewriteCond %{HTTP_HOST} !^preview[.]pulsanalys[.]se$ [NC,OR]
 RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$
 RewriteRule ^ - [F,END]
 Header always set X-Robots-Tag "noindex, nofollow"
-RewriteRule ^preview-check-[a-f0-9]{24}[.](?:txt|php)$ - [END]""", 1)
+RewriteRule ^preview-check-[a-f0-9]{24}[.]txt$ - [END]""", 1)
         if previous is None:
             previous = PREFIX + b"guard\nRewriteEngine On\nRewriteRule ^pa-releases(?:/|$) - [F,NC]\n"
             m.write(s, m.RULES, previous, 0o644)
-        m.upload(s, version, preview=True, php_private=private)
+        m.upload(s, version, preview=True)
         if (m.read(s, m.RULES) if m.exists(s, m.RULES) else None) != previous:
             raise RuntimeError("Preview routing changed during upload")
         m.switch(s, rules)
