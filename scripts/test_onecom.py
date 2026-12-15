@@ -1,5 +1,6 @@
 """Exercise deployment against a local filesystem and simulated HTTP responses."""
 import os
+from contextlib import nullcontext
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,9 @@ class Local:
     def chdir(self, path):
         assert path == m.ROOT
 
+    close = Mock()
+    rename = staticmethod(os.rename)
+    stat = staticmethod(os.stat)
     normalize = staticmethod(os.path.realpath)
     lstat = staticmethod(os.lstat)
     mkdir = staticmethod(os.mkdir)
@@ -67,7 +71,41 @@ class Cases(unittest.TestCase):
 
     def run_action(self, action="publish", target="wordpress"):
         os.environ.update(ACTION=action, TARGET=target)
-        m.deploy(Local(), self.client)
+        def connect():
+            return nullcontext((Local(), self.client))
+
+        def simulate(client, version):
+            original_backup(client, version)
+            dest = Path(m.PRIVATE) / ("backup-" + version)
+            dest.mkdir()
+            for name in ("wordpress.tar.gz", "mysql.sql.gz", "complete"):
+                (dest / name).write_bytes(b"fixture")
+
+        original_backup = self.backup
+        with patch.object(m, "session", side_effect=connect) as sessions, patch.object(m, "backup", side_effect=simulate):
+            m.deploy()
+            self.assertEqual(sessions.call_count, 2 if action in ("publish", "backup") else 1)
+
+    def test_partial_baseline(self):
+        folder = Path(m.PRIVATE)
+        folder.mkdir()
+        (folder / "baseline").touch()
+        self.run_action("backup")
+        self.assertEqual((folder / "baseline").read_bytes(), b"1-1")
+        self.assertEqual(len(list(folder.glob("baseline.orphan-*"))), 1)
+        self.run_action("rollback")
+
+    def test_reconnect_checks_marker(self):
+        self.backup.side_effect = lambda *_: Path("onecom-target.txt").write_bytes(b"b"*32)
+        with self.assertRaisesRegex(ValueError, "Destination changed"):
+            self.run_action("backup")
+        self.assertFalse((Path(m.PRIVATE)/"original").exists())
+
+    def test_reconnect_checks_archives(self):
+        with patch.object(Local, "stat", return_value=Mock(st_size=0)):
+            with self.assertRaisesRegex(RuntimeError, "incomplete backup"):
+                self.run_action("backup")
+        self.assertFalse((Path(m.PRIVATE)/"baseline").exists())
 
     def test_empty_root(self):
         os.environ["ROOT"] = ""
