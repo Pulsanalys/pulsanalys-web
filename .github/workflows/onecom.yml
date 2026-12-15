@@ -36,6 +36,7 @@ jobs:
         run: /usr/bin/python3 scripts/onecom.py
         env:
           ACTION: ${{ inputs.publish && 'publish' || 'verify' }}
+          DB_HOST_OVERRIDE: ${{ secrets.ONECOM_DB_HOST }}
           DB_NAME: ${{ secrets.ONECOM_DB_NAME }}
           APPROVED_URL: ${{ vars.APPROVED_URL }}
           HOST: ${{ vars.SFTP_HOST || 'ssh.cohcslez0.service.one' }}
