@@ -12,7 +12,7 @@ jobs:
     # Only the preview fix from this exact main revision starts a preview automatically.
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.before == 'e34e379942aad4a80489c9865b03e22db880ac4a')
+      (github.event_name == 'workflow_dispatch' || github.event.before == '7dbabf56245001e884c488fddeae2db06149622c')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: onecom
