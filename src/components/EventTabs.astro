@@ -75,7 +75,7 @@ const groups = [
 ] as const;
 
 const events = await upcomingEvents();
-const count = (type?: string) => events.filter((e) => !type || e.data.type === type).length;
+const count = (type?: string) => import.meta.env.PUBLIC_ONECOM_EVENTS === "true" ? `__PA_count_${lang}_${type || "all"}__` : events.filter((e) => !type || e.data.type === type).length;
 const allId = en ? "all" : "alla";
 ---
 

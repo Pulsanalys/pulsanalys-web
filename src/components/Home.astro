@@ -143,7 +143,7 @@ const clients = [
           <Picture src={teamPhoto} formats={["avif", "webp"]} widths={[640, 960, 1320]}
             sizes="(min-width: 60rem) 52vw, 100vw" alt={T.heroAlt} loading="eager" fetchpriority="high" />
         </div>
-        {next && (
+        {import.meta.env.PUBLIC_ONECOM_EVENTS === "true" ? `__PA_next_${lang}_grundutbildning,fordjupningskurs__` : next && (
           <a class="next-card" href={`/utbildningar-och-forelasningar/${next.id}/`} hreflang={en ? "sv" : undefined}>
             <span class="next-label">{T.next}</span>
             <span class="next-title">{next.data.title}</span>
