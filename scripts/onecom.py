@@ -241,7 +241,7 @@ touch "$dest/complete" || exit 48
         raise RuntimeError(f"Backup stopped ({status}): {reason}")
 
 
-def upload(s, version, *, preview=False):
+def upload(s, version, *, preview=False, php_private=None):
     dist = Path("dist")
     for name in ("booking-fields.json", "index.html", "en/index.html", "404.html", "data/events.json",
                  "utbildningar-och-forelasningar/pa-event-template/index.html", "utbildningar-och-forelasningar/index.html"):
@@ -261,8 +261,9 @@ def upload(s, version, *, preview=False):
         config["turnstile"] = required("TURNSTILE_SECRET_KEY")
     write(s, key_path, json.dumps(config).encode())
     write(s, target + "/events.php", Path(__file__).with_name("events.php").read_bytes(), 0o644)
+    php_key_path = (php_private or PRIVATE) + "/turnstile-" + version
     handler = Path(__file__).with_name("booking.php").read_text()
-    write(s, target + "/booking.php", handler.replace("__PRIVATE_KEY_PATH__", key_path).encode(), 0o644)
+    write(s, target + "/booking.php", handler.replace("__PRIVATE_KEY_PATH__", php_key_path).encode(), 0o644)
     for path in sorted(dist.rglob("*")):
         name = path.relative_to(dist).as_posix()
         if path.is_symlink() or path.name.startswith("."):
