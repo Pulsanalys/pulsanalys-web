@@ -158,7 +158,7 @@ grep -q 'CREATE TABLE .*posts' "$dest/mysql.sql" || exit 45
 gzip "$dest/mysql.sql" || exit 46
 gzip -t "$dest/mysql.sql.gz" || exit 47
 for attempt in 1 2 3; do
-    if tar --exclude=./pa-releases -czf "$dest/wordpress.tar.gz" . 2>"$dest/tar.err"; then
+    if tar --anchored --exclude=./pa-releases --exclude=./wp-content/cache/asset-cleanup -czf "$dest/wordpress.tar.gz" . 2>"$dest/tar.err"; then
         break
     else
         rc=$?

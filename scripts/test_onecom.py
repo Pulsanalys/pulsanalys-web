@@ -203,6 +203,21 @@ exec {real_tar} "$@"
         self.assertIn('db export "$dest/mysql.sql" --single-transaction --quick "$@" 2>', cmd)
         self.assertNotIn('set -- "$@" --no-tablespaces', cmd)
 
+    def test_cache_scope(self):
+        excluded = "wp-content/cache/asset-cleanup/_storage/item/optimized.txt"
+        retained = ["wp-content/uploads/photo.jpg", "wp-content/cache/other/data",
+                    "wp-content/plugins/asset-cleanup/plugin.php", "wp-config.php"]
+        for name in [excluded, *retained]:
+            path = Path(name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.test_archive()
+        archive = Path(m.PRIVATE)/"backup-1-1/wordpress.tar.gz"
+        names = subprocess.check_output(["tar", "-tzf", archive], text=True).splitlines()
+        self.assertNotIn("./" + excluded, names)
+        for name in retained:
+            self.assertIn("./" + name, names)
+
     def test_archive(self):
         script = Path("../wp").resolve()
         script.write_text("""#!/bin/sh
