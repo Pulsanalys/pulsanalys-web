@@ -133,12 +133,10 @@ cleanup() {{
 }}
 trap cleanup EXIT
 if test "$provider" = wp; then
-    set -- --single-transaction --quick
-    if mysqldump --no-defaults --help 2>/dev/null | grep -q -- '--no-tablespaces'; then
-        set -- "$@" --no-tablespaces
-    fi
-    if ! wp --skip-plugins --skip-themes db export "$dest/mysql.sql" "$@" 2>"$dest/db.err"; then
+    # WP-CLI already supplies --no-tablespaces. Bare --no-* options may be negated.
+    if ! wp --skip-plugins --skip-themes db export "$dest/mysql.sql" --single-transaction --quick 2>"$dest/db.err"; then
         grep -qi 'access denied' "$dest/db.err" && exit 51
+        grep -qi 'unknown variable' "$dest/db.err" && exit 58
         grep -Eqi 'connect to|connection refused|unknown server host' "$dest/db.err" && exit 52
         grep -Eqi 'privilege|permission denied' "$dest/db.err" && exit 53
         grep -Eqi 'not found|no such file' "$dest/db.err" && exit 54
@@ -194,6 +192,7 @@ touch "$dest/complete" || exit 48
         54: "WP-CLI export could not find a required file or executable",
         55: "tar reached a storage or file size limit",
         56: "tar permission denied. Check file readability and destination permissions",
+        58: "mysqldump rejected a WP-CLI option",
         57: "Files changed during all three attempts. Retry during a quiet period",
     }
     if status:
