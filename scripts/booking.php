@@ -1,11 +1,12 @@
 <?php
 declare(strict_types=1);
-// Only this reviewed PHP file is installed by the one.com publisher.
+// Shared database and rendering functions.
+require_once __DIR__ . '/events.php';
 const CALENDAR = '/utbildningar-och-forelasningar/';
 const INBOX = 'info@pulsanalys.se';
 
 function bookingResponse(array $server, array $form, array $schema, array $events,
-                         callable $verify, callable $send): array {
+                         callable $verify, callable $save, callable $send): array {
     $path = parse_url($server['REQUEST_URI'], PHP_URL_PATH);
     if (in_array($path, ['/anmalan', '/anmalan/', '/bokning', '/bokning/'], true)) {
         parse_str($server['QUERY_STRING'] ?? '', $query);
@@ -76,16 +77,31 @@ function bookingResponse(array $server, array $form, array $schema, array $event
     if (!isset($errors['emailConfirm']) && strcasecmp($values['email'], $values['emailConfirm']) !== 0) {
         $errors['emailConfirm'] = 'E-postadresserna är inte likadana.';
     }
+    $address = $form['address'] ?? '';
+    if (!is_string($address) || mb_strlen($address) > 255) $errors['address'] = 'Kontrollera adressen.';
+    else $values['address'] = trim(preg_replace('/[[:cntrl:]]+/', ' ', $address));
     if ($errors) return $reply(false, 'Kontrollera de markerade fälten.', $errors);
+    $result = $save($event, $values);
+    if ($result !== 'saved') {
+        return $reply(false, match ($result) {
+            'duplicate' => 'Anmälan finns redan för det här tillfället.',
+            'full' => 'Tillfället är fullbokat. Välj ett annat datum.',
+            default => 'Tillfället har ändrats. Ladda om sidan innan du bokar.',
+        });
+    }
     $kind = $event['booking'] === 'intresseanmalan' ? 'Intresseanmälan' : 'Anmälan';
     $subject = $kind . ': ' . $event['title'] . ', ' . $event['dateLabel'];
     $lines = [$subject, $event['time'] . ', ' . $event['place'], $event['price'] ?? '', ''];
     foreach ($schema['fields'] as $field) {
         if ($field['name'] !== 'emailConfirm') $lines[] = $field['label'] . ': ' . $values[$field['name']];
     }
-    if (!$send($subject, implode("\r\n", $lines), $values['email'])) {
-        return $reply(false, 'Anmälan kunde inte skickas just nu. Mejla info@pulsanalys.se.', [], 502);
+    // The registration is committed. A failed notification must not prompt a second booking.
+    try {
+        $sent = $send($subject, implode("\r\n", $lines), $values['email']);
+    } catch (Throwable $e) {
+        $sent = false;
     }
+    if (!$sent) error_log('Booking notification failed for event ' . (int)$event['legacyId']);
     return $reply(true);
 }
 
@@ -112,14 +128,44 @@ if (PHP_SAPI !== 'cli') {
     header('Cache-Control: no-store');
     header('Content-Type: application/json; charset=utf-8');
     try {
-        $key = trim((string)@file_get_contents('__PRIVATE_KEY_PATH__'));
+        $config = json_decode((string)@file_get_contents('__PRIVATE_KEY_PATH__'), true, 16, JSON_THROW_ON_ERROR);
+        $key = $config['turnstile'];
         if (!$key || !function_exists('curl_init') || !function_exists('mail') || !function_exists('mb_encode_mimeheader')) {
             throw new RuntimeException('Booking configuration unavailable');
         }
-        $events = json_decode(file_get_contents(__DIR__ . '/data/events.json'), true, 512, JSON_THROW_ON_ERROR);
+        $db = new PDO('mysql:host=localhost;dbname=' . $config['name'] . ';charset=utf8mb4',
+            $config['user'], $config['password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_TIMEOUT=>5]);
+        $events = upcoming($db);
+        $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        if ($path === '/data/events.json') {
+            echo json_encode($events, JSON_THROW_ON_ERROR);
+            exit;
+        }
+        if (preg_match('~^/utbildningar-och-forelasningar/event-([1-9][0-9]*)/?$~D', $path, $match)) {
+            foreach ($events as $event) {
+                if ($event['legacyId'] !== (int)$match[1]) continue;
+                $html = file_get_contents(__DIR__ . CALENDAR . 'pa-event-template/index.html');
+                header('Content-Type: text/html; charset=utf-8');
+                echo renderDetail($html, $event);
+                exit;
+            }
+            header('Location: ' . CALENDAR, true, 302);
+            exit;
+        }
+        if (preg_match('~^/(?:[a-zA-Z0-9_-]+/)*(?:index[.]html)?$~D', $path)
+            && !in_array($path, ['/anmalan/', '/bokning/'], true)) {
+            $file = __DIR__ . $path . (str_ends_with($path, '/') ? 'index.html' : '');
+            if (!is_file($file)) { http_response_code(404); exit; }
+            $html = file_get_contents($file);
+            header('Content-Type: text/html; charset=utf-8');
+            echo renderCalendar($html, $events), '<!--pa-release:', basename(__DIR__), '-->';
+            exit;
+        }
         $schema = json_decode(file_get_contents(__DIR__ . '/booking-fields.json'), true, 512, JSON_THROW_ON_ERROR);
         [$status, $headers, $body] = bookingResponse($_SERVER, $_POST, $schema, $events,
-            static fn($token) => checkHuman($token, $key), 'sendBooking');
+            static fn($token) => checkHuman($token, $key),
+            static fn($event, $values) => registerAttendee($db, $event, $values), 'sendBooking');
         foreach ($headers as $name => $value) header($name . ': ' . $value);
         http_response_code($status);
         if ($body) echo json_encode($body);
