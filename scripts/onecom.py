@@ -1,5 +1,6 @@
 """Verify the document root before deploying the static Astro build."""
 import os
+from contextlib import contextmanager
 import re
 import stat
 from pathlib import Path
@@ -261,51 +262,101 @@ def prune(s, active):
         s.remove(PRIVATE + "/ok-" + v)
 
 
-def deploy(s, client):
-    if (os.getenv("ROOT") or ROOT) != ROOT or required("SITE_URL") != URL:
-        raise ValueError("Unexpected destination")
-    s.chdir(ROOT)
-    if s.normalize(".") != ROOT:
-        raise ValueError("Unexpected SFTP root")
-    marker = read(s, "onecom-target.txt").strip()
-    if not re.fullmatch(rb"[a-f0-9]{32}", marker):
-        raise ValueError("Invalid target marker")
-    digest = hashlib.sha256(marker).digest()
-    action = required("ACTION")
-    if action != "rollback":
-        status, _, token = get("/onecom-target.txt")
-        if status != 200 or token.strip() != marker:
-            raise ValueError("Domain mismatch")
-    if action == "verify":
-        print("Read-only verification passed")
-        return
-    if action not in ("publish", "rollback", "backup") or required("APPROVED_URL") != URL:
-        raise ValueError("Unapproved action")
-    previous = read(s, RULES) if exists(s, RULES) else None
-    original = PRIVATE + "/original"
-    if action == "publish":
-        required("PUBLIC_TURNSTILE_SITE_KEY")
-        if required("PUBLIC_STAGING") != "false" or get("/api/bokning")[:2] != (405, "POST"):
-            raise RuntimeError("Production indexing or booking route not ready")
-    if action in ("publish", "backup"):
-        version = required("GITHUB_RUN_ID") + "-" + required("GITHUB_RUN_ATTEMPT")
-        if not re.fullmatch(ID, version):
-            raise ValueError("Invalid release ID")
-        mkdir(s, PRIVATE, 0o700)
-        if not exists(s, original):
-            if exists(s, PUBLIC, True):
+@contextmanager
+def session():
+    import paramiko
+    host = required("HOST")
+    entry = paramiko.hostkeys.HostKeyEntry.from_line(required("KNOWN_HOST").strip())
+    if not entry or host not in entry.hostnames:
+        raise ValueError("Expected verified known_hosts line for SFTP_HOST")
+    with paramiko.SSHClient() as client:
+        client.get_host_keys().add(host, entry.key.get_name(), entry.key)
+        client.connect(host, port=22, username=required("LOGIN"), password=required("PASSWORD"),
+                       look_for_keys=False, allow_agent=False, timeout=20)
+        client.get_transport().set_keepalive(20)
+        with client.open_sftp() as sftp:
+            sftp.get_channel().settimeout(60)
+            yield sftp, client
+
+
+def save_initial(s, path, data):
+    # Publish only a fully written file, without replacing an existing snapshot.
+    temp = path + ".tmp-" + secrets.token_hex(12)
+    write(s, temp, data)
+    s.rename(temp, path)
+
+
+def deploy():
+    with session() as (s, client):
+        if (os.getenv("ROOT") or ROOT) != ROOT or required("SITE_URL") != URL:
+            raise ValueError("Unexpected destination")
+        s.chdir(ROOT)
+        if s.normalize(".") != ROOT:
+            raise ValueError("Unexpected SFTP root")
+        marker = read(s, "onecom-target.txt").strip()
+        if not re.fullmatch(rb"[a-f0-9]{32}", marker):
+            raise ValueError("Invalid target marker")
+        digest = hashlib.sha256(marker).digest()
+        action = required("ACTION")
+        if action != "rollback":
+            status, _, token = get("/onecom-target.txt")
+            if status != 200 or token.strip() != marker:
+                raise ValueError("Domain mismatch")
+        if action == "verify":
+            print("Read-only verification passed")
+            return
+        if action not in ("publish", "rollback", "backup") or required("APPROVED_URL") != URL:
+            raise ValueError("Unapproved action")
+        previous = read(s, RULES) if exists(s, RULES) else None
+        original = PRIVATE + "/original"
+        if action == "publish":
+            required("PUBLIC_TURNSTILE_SITE_KEY")
+            if required("PUBLIC_STAGING") != "false" or get("/api/bokning")[:2] != (405, "POST"):
+                raise RuntimeError("Production indexing or booking route not ready")
+        if action in ("publish", "backup"):
+            version = required("GITHUB_RUN_ID") + "-" + required("GITHUB_RUN_ATTEMPT")
+            if not re.fullmatch(ID, version):
+                raise ValueError("Invalid release ID")
+            mkdir(s, PRIVATE, 0o700)
+            initial = not exists(s, original)
+            if initial and exists(s, PUBLIC, True):
                 raise ValueError("Release directory already exists without original configuration")
+            # Do not keep an idle SFTP channel open during the SSH export.
+            s.close()
             backup(client, version)
-            write(s, PRIVATE + "/baseline", version.encode())
-            write(s, original, digest + (b"0" if previous is None else b"1" + previous))
+            print("Remote backup command completed:", version, flush=True)
         else:
-            backup(client, version)
-    else:
-        version = required("TARGET")
-        if not exists(s, PRIVATE, True):
-            raise ValueError("Missing backup directory. Run Backup one.com first if WordPress is still active.")
-        if not exists(s, original):
-            raise ValueError("Missing WordPress routing snapshot. Check the last backup job.")
+            version = required("TARGET")
+            if not exists(s, PRIVATE, True) or not exists(s, original):
+                raise ValueError("Missing WordPress routing snapshot. Run Backup one.com first.")
+            return finish(s, action, version, previous, digest, original)
+
+    with session() as (fresh, _):
+        fresh.chdir(ROOT)
+        if fresh.normalize(".") != ROOT or read(fresh, "onecom-target.txt").strip() != marker:
+            raise ValueError("Destination changed during backup")
+        if (read(fresh, RULES) if exists(fresh, RULES) else None) != previous:
+            raise RuntimeError("Routing changed during backup")
+        directory = PRIVATE + "/backup-" + version
+        if not exists(fresh, PRIVATE, True) or not exists(fresh, directory, True):
+            raise RuntimeError("Backup directory missing after reconnect")
+        for name in ("complete", "mysql.sql.gz", "wordpress.tar.gz"):
+            path = directory + "/" + name
+            if not exists(fresh, path) or (name != "complete" and not fresh.stat(path).st_size):
+                raise RuntimeError("Missing or incomplete backup file: " + name)
+        if initial:
+            if exists(fresh, original) or exists(fresh, PUBLIC, True):
+                raise RuntimeError("Release state changed during backup")
+            pointer = PRIVATE + "/baseline"
+            if exists(fresh, pointer):
+                # Older runs may have stopped between the two metadata writes.
+                fresh.rename(pointer, pointer + ".orphan-" + secrets.token_hex(12))
+            save_initial(fresh, pointer, version.encode())
+            save_initial(fresh, original, digest + (b"0" if previous is None else b"1" + previous))
+        return finish(fresh, action, version, previous, digest, original)
+
+
+def finish(s, action, version, previous, digest, original):
     saved = read(s, original)
     if saved[:32] != digest or saved[32:33] not in (b"0", b"1"):
         raise ValueError("Backup does not match domain")
@@ -347,16 +398,4 @@ def deploy(s, client):
 
 
 if __name__ == "__main__":
-    import paramiko
-    host = required("HOST")
-    entry = paramiko.hostkeys.HostKeyEntry.from_line(required("KNOWN_HOST").strip())
-    if not entry or host not in entry.hostnames:
-        raise ValueError("Expected verified known_hosts line for SFTP_HOST")
-    with paramiko.SSHClient() as client:
-        client.get_host_keys().add(host, entry.key.get_name(), entry.key)
-        client.connect(host, port=22, username=required("LOGIN"), password=required("PASSWORD"),
-                       look_for_keys=False, allow_agent=False, timeout=20)
-        with client.open_sftp() as sftp:
-            sftp.get_channel().settimeout(60)
-            deploy(sftp, client)
-
+    deploy()
