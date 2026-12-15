@@ -1,5 +1,7 @@
 """Verify the document root before deploying the static Astro build."""
 import os
+import socket
+import time
 from contextlib import contextmanager
 import re
 import stat
@@ -262,6 +264,19 @@ def prune(s, active):
         s.remove(PRIVATE + "/ok-" + v)
 
 
+def connect_tcp(host):
+    """Retry TCP timeouts only, before SSH negotiation or any remote operation."""
+    for attempt in range(1, 4):
+        try:
+            return socket.create_connection((host, 22), timeout=20)
+        except TimeoutError:
+            if attempt == 3:
+                raise TimeoutError("SSH port 22 timed out after 3 attempts before login") from None
+            delay = 5 * attempt
+            print(f"SSH TCP timeout ({attempt}/3). Retrying in {delay}s", flush=True)
+            time.sleep(delay)
+
+
 @contextmanager
 def session():
     import paramiko
@@ -269,9 +284,9 @@ def session():
     entry = paramiko.hostkeys.HostKeyEntry.from_line(required("KNOWN_HOST").strip())
     if not entry or host not in entry.hostnames:
         raise ValueError("Expected verified known_hosts line for SFTP_HOST")
-    with paramiko.SSHClient() as client:
+    with connect_tcp(host) as sock, paramiko.SSHClient() as client:
         client.get_host_keys().add(host, entry.key.get_name(), entry.key)
-        client.connect(host, port=22, username=required("LOGIN"), password=required("PASSWORD"),
+        client.connect(host, port=22, sock=sock, username=required("LOGIN"), password=required("PASSWORD"),
                        look_for_keys=False, allow_agent=False, timeout=20)
         client.get_transport().set_keepalive(20)
         with client.open_sftp() as sftp:
