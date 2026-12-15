@@ -129,14 +129,22 @@ if (PHP_SAPI !== 'cli') {
     header('Content-Type: application/json; charset=utf-8');
     try {
         $config = json_decode((string)@file_get_contents('__PRIVATE_KEY_PATH__'), true, 16, JSON_THROW_ON_ERROR);
-        $key = $config['turnstile'];
-        if (!$key || !function_exists('curl_init') || !function_exists('mail') || !function_exists('mb_encode_mimeheader')) {
+        $preview = ($config['preview'] ?? false) === true;
+        if ($preview && !in_array($_SERVER['REQUEST_METHOD'], ['GET','HEAD'], true)) {
+            http_response_code(405);
+            header('Allow: GET, HEAD');
+            exit;
+        }
+        $key = $config['turnstile'] ?? '';
+        if (!$preview && (!$key || !function_exists('curl_init') || !function_exists('mail') || !function_exists('mb_encode_mimeheader'))) {
             throw new RuntimeException('Booking configuration unavailable');
         }
         $db = new PDO('mysql:host=localhost;dbname=' . $config['name'] . ';charset=utf8mb4',
             $config['user'], $config['password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_TIMEOUT=>5]);
+        if ($preview) $db->exec('START TRANSACTION READ ONLY');
         $events = upcoming($db);
+        if ($preview) $db->exec('ROLLBACK');
         $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
         if ($path === '/data/events.json') {
             echo json_encode($events, JSON_THROW_ON_ERROR);
@@ -160,6 +168,11 @@ if (PHP_SAPI !== 'cli') {
             $html = file_get_contents($file);
             header('Content-Type: text/html; charset=utf-8');
             echo renderCalendar($html, $events), '<!--pa-release:', basename(__DIR__), '-->';
+            exit;
+        }
+        if ($preview && $path === '/api/bokning') {
+            http_response_code(405);
+            header('Allow: GET, HEAD');
             exit;
         }
         $schema = json_decode(file_get_contents(__DIR__ . '/booking-fields.json'), true, 512, JSON_THROW_ON_ERROR);

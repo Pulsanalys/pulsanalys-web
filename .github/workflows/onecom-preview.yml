@@ -1,0 +1,52 @@
+name: Preview pulsanalys.se
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/onecom-preview.yml']
+permissions:
+  contents: read
+concurrency: onecom-web
+jobs:
+  deploy:
+    # Only the initial merge from this exact main revision starts a preview automatically.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.before == '438b1fc20dbdf75d9bf7fad0ae479bd3f02961a5')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: onecom
+    env:
+      PUBLIC_ONECOM_EVENTS: 'true'
+      SITE_URL: https://preview.pulsanalys.se
+      PUBLIC_PREVIEW: 'true'
+      PUBLIC_STAGING: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: python3 -m unittest discover -s scripts -p "test_*.py"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Validate PHP booking with the Astro form schema
+        run: |
+          node --experimental-strip-types --input-type=module -e 'import {FIELDS,HONEYPOT} from "./worker/booking.ts"; console.log(JSON.stringify({fields:FIELDS,honeypot:HONEYPOT}))' > dist/booking-fields.json
+          php -l scripts/events.php
+          php -l scripts/booking.php
+          php scripts/test_booking.php dist/booking-fields.json
+      - run: sudo apt-get update -qq && sudo apt-get install -y python3-paramiko
+      - name: Publish read-only preview and verify calendar
+        run: /usr/bin/python3 scripts/preview.py
+        env:
+          DB_USER: ${{ secrets.ONECOM_DB_USER }}
+          DB_PASSWORD: ${{ secrets.ONECOM_DB_PASSWORD }}
+          DB_NAME: ${{ secrets.ONECOM_DB_NAME }}
+          HOST: ${{ vars.SFTP_HOST || 'ssh.cohcslez0.service.one' }}
+          KNOWN_HOST: ${{ secrets.SFTP_KNOWN_HOST }}
+          LOGIN: ${{ secrets.SFTP_USER }}
+          PASSWORD: ${{ secrets.SFTP_PASSWORD }}

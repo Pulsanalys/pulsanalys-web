@@ -241,7 +241,7 @@ touch "$dest/complete" || exit 48
         raise RuntimeError(f"Backup stopped ({status}): {reason}")
 
 
-def upload(s, version):
+def upload(s, version, *, preview=False):
     dist = Path("dist")
     for name in ("booking-fields.json", "index.html", "en/index.html", "404.html", "data/events.json",
                  "utbildningar-och-forelasningar/pa-event-template/index.html", "utbildningar-och-forelasningar/index.html"):
@@ -253,8 +253,12 @@ def upload(s, version):
     s.chmod(target, 0o755)
     # No key in the build output or public directory. PHP reads a version-specific file.
     key_path = PRIVATE + "/turnstile-" + version
-    config = dict(turnstile=required("TURNSTILE_SECRET_KEY"), name=required("DB_NAME"),
+    config = dict(name=required("DB_NAME"),
                   user=required("DB_USER"), password=required("DB_PASSWORD"))
+    if preview:
+        config["preview"] = True
+    else:
+        config["turnstile"] = required("TURNSTILE_SECRET_KEY")
     write(s, key_path, json.dumps(config).encode())
     write(s, target + "/events.php", Path(__file__).with_name("events.php").read_bytes(), 0o644)
     handler = Path(__file__).with_name("booking.php").read_text()
