@@ -103,6 +103,10 @@ def health(s, version):
 
 def backup(client, version):
     # Only transmit a stage exit code to the runner. Never print DB client output.
+    endpoint = os.getenv("DB_HOST_OVERRIDE", "").strip()
+    if endpoint and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", endpoint):
+        raise ValueError("Invalid ONECOM_DB_HOST. Use a hostname without protocol or port")
+    host = shlex.quote(endpoint)
     db = shlex.quote(os.getenv("DB_NAME") or "")
     cmd = f"""
 set -eu
@@ -134,7 +138,11 @@ cleanup() {{
 trap cleanup EXIT
 if test "$provider" = wp; then
     # WP-CLI already supplies --no-tablespaces. Bare --no-* options may be negated.
-    if ! wp --skip-plugins --skip-themes db export "$dest/mysql.sql" --single-transaction --quick 2>"$dest/db.err"; then
+    set --
+    if test -n {host}; then
+        set -- --host={host} --protocol=TCP --default-character-set=utf8mb4
+    fi
+    if ! wp --skip-plugins --skip-themes db export "$dest/mysql.sql" --single-transaction --quick "$@" 2>"$dest/db.err"; then
         grep -qi 'access denied' "$dest/db.err" && exit 51
         grep -qi 'unknown variable' "$dest/db.err" && exit 58
         grep -Eqi 'connect to|connection refused|unknown server host' "$dest/db.err" && exit 52
@@ -187,7 +195,7 @@ touch "$dest/complete" || exit 48
         47: "Compressed SQL verification failed",
         48: "Cannot write private backup completion marker",
         51: "WP-CLI database access denied. Check database account and grants",
-        52: "WP-CLI could not connect to MySQL. Check DB_HOST and socket",
+        52: "WP-CLI could not connect to MySQL. Check the one.com TCP endpoint and database grants",
         53: "WP-CLI export lacks privileges or filesystem permissions",
         54: "WP-CLI export could not find a required file or executable",
         55: "tar reached a storage or file size limit",
