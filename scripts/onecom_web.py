@@ -9,9 +9,16 @@ def apache_rules(base):
     lines = [
         "RewriteCond %{HTTP_HOST} ^www[.]pulsanalys[.]se$ [NC]",
         "RewriteRule ^ https://pulsanalys.se%{REQUEST_URI} [R=308,END]",
-        "RewriteRule ^(?:api/bokning|anmalan/?|bokning/?)$ " + base + "/booking.php [END]",
-        "RewriteRule ^(?:booking[.]php|booking-fields[.]json)(?:/|$) - [F,NC]",
+        "RewriteRule ^(?:data/events[.]json|utbildningar-och-forelasningar/event-[1-9][0-9]*/?|api/bokning|anmalan/?|bokning/?)$ " + base + "/booking.php [END]",
+        "RewriteRule ^(?:utbildningar-och-forelasningar/pa-event-template|events[.]php|booking[.]php|booking-fields[.]json)(?:/|$) - [F,NC]",
     ]
+    for page in sorted(Path("dist").rglob("index.html")):
+        if not re.search(rb"__PA_(list|next|count)_", page.read_bytes()):
+            continue
+        route = page.relative_to("dist").as_posix().removesuffix("index.html")
+        if not re.fullmatch(r"[a-zA-Z0-9_/-]*", route):
+            raise ValueError("Invalid calendar route " + route)
+        lines.append(f"RewriteRule ^{re.escape(route)}(?:index[.]html)?$ {base}/booking.php [END]")
     for line in (PUBLIC_DIR / "_redirects").read_text().splitlines():
         if not line.strip() or line.startswith("#"):
             continue
