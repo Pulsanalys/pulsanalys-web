@@ -109,6 +109,11 @@ def main():
             raise ValueError("Refusing unmanaged preview rules")
         verify_domain(s)
         snapshot(client)
+    with m.session() as (s, _):
+        select_root(s)
+        verify_domain(s)
+        if (m.read(s, m.RULES) if m.exists(s, m.RULES) else None) != previous:
+            raise RuntimeError("Preview rules changed during export")
         rules = m.rules(version).replace(b"RewriteEngine On", b"""RewriteEngine On
 RewriteCond %{HTTP_HOST} !^preview[.]pulsanalys[.]se$ [NC,OR]
 RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$
