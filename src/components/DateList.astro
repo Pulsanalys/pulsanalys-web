@@ -14,7 +14,9 @@ const events = (await upcomingEvents())
   .map((e) => ({ ...toBookable(e), dateLabel: dateRange(e.data.start, e.data.end, lang), parts: dateParts(e.data.start, e.data.end, lang) }));
 ---
 
-{events.length > 0 ? (
+{import.meta.env.PUBLIC_ONECOM_EVENTS === "true" ? (
+  <Fragment>{`__PA_list_${lang}_${types?.join(",") || "all"}__`}</Fragment>
+) : events.length > 0 ? (
   <ul class="dates dates-max">
     {events.map((e) => (
       <li>
