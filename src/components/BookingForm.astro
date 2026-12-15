@@ -10,6 +10,7 @@ interface Props {
 const { event, terms } = Astro.props;
 // Public site key for the "pulsanalys-web" Turnstile widget. The corresponding secret is used only on the server.
 const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "0x4AAAAAAGEOSsuUBie8k7i-";
+const preview = import.meta.env.PUBLIC_PREVIEW === "true";
 const live = import.meta.env.PUBLIC_ONECOM_EVENTS === "true";
 const heading = live ? "__PA_HEADING__" : event.booking === "intresseanmalan" ? "Anmäl ditt intresse" : "Anmäl dig";
 const submitLabel = live ? "__PA_SUBMIT__" : event.booking === "intresseanmalan" ? "Skicka intresseanmälan" : "Skicka anmälan";
@@ -20,15 +21,16 @@ const submitLabel = live ? "__PA_SUBMIT__" : event.booking === "intresseanmalan"
   <p class="booking-event">{event.title}, {event.dateLabel}, kl. {event.time}, {event.place}</p>
 
   <div class="notice notice-success" data-state="success" role="status" hidden>
-    <h3>Tack, din anmälan är skickad</h3>
-    <p>Vi har tagit emot din anmälan till {event.title} {event.dateLabel}. Vi hör av oss till e-postadressen du angav.</p>
+    <h3>{preview ? "Testet är klart. Ingen anmälan har skickats." : "Tack, din anmälan är skickad"}</h3>
+    {!preview && <p>Vi har tagit emot din anmälan till {event.title} {event.dateLabel}. Vi hör av oss till e-postadressen du angav.</p>}
   </div>
 
   <div class="notice notice-error" data-state="error" role="alert" hidden>
     <p data-message></p>
   </div>
 
-  <form method="post" action="/api/bokning" novalidate data-booking>
+  {preview && <p role="note">Förhandsvisning. Använd påhittade uppgifter. Inget sparas eller skickas.</p>}
+  <form data-preview={preview ? "yes" : undefined} method="post" action="/api/bokning" novalidate data-booking>
     <input type="hidden" name="event" value={event.slug} />
 
     <p class="required-hint">Fält markerade med <span aria-hidden="true">*</span><span class="visually-hidden">stjärna</span> är obligatoriska.</p>
@@ -64,20 +66,20 @@ const submitLabel = live ? "__PA_SUBMIT__" : event.booking === "intresseanmalan"
       <input id="f-hp" name={HONEYPOT} type="text" tabindex="-1" autocomplete="off" />
     </div>
 
-    <div class="cf-turnstile" data-sitekey={siteKey} data-language="sv" data-action="booking"></div>
+    {!preview && <div class="cf-turnstile" data-sitekey={siteKey} data-language="sv" data-action="booking"></div>}
 
     <p class="terms">{terms}</p>
-    <p class="privacy">{live ? "Vi sparar uppgifterna i vårt bokningssystem för att hantera din anmälan." : "Vi använder uppgifterna för att hantera din anmälan."} Läs mer i vår <a href="/integritetspolicy/">integritetspolicy</a>.</p>
+    <p class="privacy">{preview ? "Formuläret testas lokalt i din webbläsare." : live ? "Vi sparar uppgifterna i vårt bokningssystem för att hantera din anmälan." : "Vi använder uppgifterna för att hantera din anmälan."} Läs mer i vår <a href="/integritetspolicy/">integritetspolicy</a>.</p>
 
     <noscript>
       <p class="notice notice-error">Formuläret behöver JavaScript. Du kan också anmäla dig genom att mejla <a href="mailto:info@pulsanalys.se">info@pulsanalys.se</a>.</p>
     </noscript>
 
-    <button type="submit">{submitLabel}</button>
+    <button type="submit">{preview ? "Testa formuläret" : submitLabel}</button>
   </form>
 </section>
 
-<script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{!preview && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
 
 <script>
   import { validateBooking } from "../../worker/booking.ts";
@@ -119,6 +121,7 @@ const submitLabel = live ? "__PA_SUBMIT__" : event.booking === "intresseanmalan"
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
     error!.hidden = true;
+    if (form.dataset.preview === "yes") success!.hidden = true;
 
     const data = Object.fromEntries(new FormData(form));
     // The server checks the date; here only the fields are checked.
@@ -129,6 +132,11 @@ const submitLabel = live ? "__PA_SUBMIT__" : event.booking === "intresseanmalan"
       return;
     }
     showErrors({});
+    if (form.dataset.preview === "yes") {
+      success!.hidden = false;
+      success!.scrollIntoView({ block: "nearest" });
+      return;
+    }
 
     const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
     button.disabled = true;
