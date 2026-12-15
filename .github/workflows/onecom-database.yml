@@ -1,0 +1,32 @@
+name: Check one.com booking database
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: onecom-web
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: onecom
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: php -l scripts/check_database.php
+      - run: sudo apt-get update -qq && sudo apt-get install -y python3-paramiko
+      - name: Verify domain and read booking schema via SSH
+        run: /usr/bin/python3 scripts/check_database.py
+        env:
+          ACTION: verify
+          SITE_URL: https://pulsanalys.se
+          DB_HOST_OVERRIDE: ${{ secrets.ONECOM_DB_HOST }}
+          DB_USER: ${{ secrets.ONECOM_DB_USER }}
+          DB_PASSWORD: ${{ secrets.ONECOM_DB_PASSWORD }}
+          DB_NAME: ${{ secrets.ONECOM_DB_NAME }}
+          HOST: ${{ vars.SFTP_HOST || 'ssh.cohcslez0.service.one' }}
+          ROOT: ${{ vars.SFTP_ROOT }}
+          KNOWN_HOST: ${{ secrets.SFTP_KNOWN_HOST }}
+          LOGIN: ${{ secrets.SFTP_USER }}
+          PASSWORD: ${{ secrets.SFTP_PASSWORD }}
