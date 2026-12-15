@@ -73,11 +73,13 @@ class Cases(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, ROOT=str(root), SITE_URL=m.URL, ACTION="publish",
                                      APPROVED_URL=m.URL, PUBLIC_STAGING="false",
                                      GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1",
+                                     DB_NAME="example", DB_USER="user", DB_PASSWORD="private-password",
                                      PUBLIC_TURNSTILE_SITE_KEY="test", TURNSTILE_SECRET_KEY="test-private-key"))
         Path("onecom-target.txt").write_bytes(b"a"*32)
         Path(".htaccess").write_bytes(b"WordPress rules")
         for name in ("index.php", "wp-admin/index.php", "wp-config.php", "dist/index.html", "dist/booking-fields.json",
                      "dist/en/index.html", "dist/404.html", "dist/data/events.json",
+                     "dist/utbildningar-och-forelasningar/pa-event-template/index.html",
                      "dist/utbildningar-och-forelasningar/index.html"):
             p = Path(name)
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +91,8 @@ class Cases(unittest.TestCase):
         self.client.exec_command.return_value[1].channel.recv_exit_status.return_value = 0
 
     def http(self, path):
+        if path == "/data/events.json":
+            return 200, None, b"[]"
         if path == "/api/bokning":
             return 405, "POST", b""
         if path == "/onecom-target.txt":
@@ -143,10 +147,19 @@ class Cases(unittest.TestCase):
             self.run_action("verify")
         self.backup.assert_not_called()
 
+    def test_dynamic_home(self):
+        Path("dist/index.html").write_bytes(b"__PA_list_sv_all__")
+        self.get.side_effect = lambda path: (200, None, b"page<!--pa-release:1-1-->") if path == "/" else self.http(path)
+        self.run_action()
+        self.assertIn("^(?:index[.]html)?$", Path(m.RULES).read_text())
+
     def test_booking_release(self):
         self.run_action()
         base = Path(m.PUBLIC)/"1-1"
-        self.assertEqual((Path(m.PRIVATE)/"turnstile-1-1").read_text(), "test-private-key")
+        private = m.json.loads((Path(m.PRIVATE)/"turnstile-1-1").read_text())
+        self.assertEqual(private["turnstile"], "test-private-key")
+        self.assertEqual(private["password"], "private-password")
+        self.assertTrue((base/"events.php").is_file())
         handler = (base/"booking.php").read_text()
         self.assertNotIn("test-private-key", handler)
         self.assertNotIn("__PRIVATE_KEY_PATH__", handler)
