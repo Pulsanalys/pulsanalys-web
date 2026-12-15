@@ -188,6 +188,12 @@ exec {real_tar} "$@"
         self.assertEqual(result.stderr + result.stdout, b"")
         self.assertEqual(os.listdir(m.PRIVATE), [])
 
+    def test_wp_export_options(self):
+        m.backup(self.client, "1-1")
+        cmd = self.client.exec_command.call_args.args[0]
+        self.assertIn('db export "$dest/mysql.sql" --single-transaction --quick 2>', cmd)
+        self.assertNotIn('set -- "$@" --no-tablespaces', cmd)
+
     def test_archive(self):
         script = Path("../wp").resolve()
         script.write_text("""#!/bin/sh
