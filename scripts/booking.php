@@ -128,23 +128,28 @@ if (PHP_SAPI !== 'cli') {
     header('Cache-Control: no-store');
     header('Content-Type: application/json; charset=utf-8');
     try {
-        $config = json_decode((string)@file_get_contents('__PRIVATE_KEY_PATH__'), true, 16, JSON_THROW_ON_ERROR);
-        $preview = ($config['preview'] ?? false) === true;
-        if ($preview && !in_array($_SERVER['REQUEST_METHOD'], ['GET','HEAD'], true)) {
-            http_response_code(405);
-            header('Allow: GET, HEAD');
-            exit;
+        $configPath = '__PRIVATE_KEY_PATH__';
+        $preview = $configPath === 'preview-snapshot';
+        if ($preview) {
+            if (!in_array($_SERVER['REQUEST_METHOD'], ['GET','HEAD'], true)) {
+                http_response_code(405);
+                header('Allow: GET, HEAD');
+                exit;
+            }
+            $events = json_decode(file_get_contents(__DIR__ . '/data/events.json'), true, 16, JSON_THROW_ON_ERROR);
+            $today = localNow()->format('Y-m-d');
+            $events = array_values(array_filter($events, static fn($event) => $event['start'] >= $today));
+        } else {
+            $config = json_decode((string)@file_get_contents($configPath), true, 16, JSON_THROW_ON_ERROR);
+            $key = $config['turnstile'] ?? '';
+            if (!$key || !function_exists('curl_init') || !function_exists('mail') || !function_exists('mb_encode_mimeheader')) {
+                throw new RuntimeException('Booking configuration unavailable');
+            }
+            $db = new PDO('mysql:host=localhost;dbname=' . $config['name'] . ';charset=utf8mb4',
+                $config['user'], $config['password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_TIMEOUT=>5]);
+            $events = upcoming($db);
         }
-        $key = $config['turnstile'] ?? '';
-        if (!$preview && (!$key || !function_exists('curl_init') || !function_exists('mail') || !function_exists('mb_encode_mimeheader'))) {
-            throw new RuntimeException('Booking configuration unavailable');
-        }
-        $db = new PDO('mysql:host=localhost;dbname=' . $config['name'] . ';charset=utf8mb4',
-            $config['user'], $config['password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_TIMEOUT=>5]);
-        if ($preview) $db->exec('START TRANSACTION READ ONLY');
-        $events = upcoming($db);
-        if ($preview) $db->exec('ROLLBACK');
         $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
         if ($path === '/data/events.json') {
             echo json_encode($events, JSON_THROW_ON_ERROR);
@@ -167,6 +172,10 @@ if (PHP_SAPI !== 'cli') {
             if (!is_file($file)) { http_response_code(404); exit; }
             $html = file_get_contents($file);
             header('Content-Type: text/html; charset=utf-8');
+            if ($preview) {
+                $notice = '<p style="text-align:center;padding:10px;background:#fff2c9;color:#222">Förhandsvisning · Kursdata uppdateras vid nästa publicering av preview · Bokning avstängd</p>';
+                $html = preg_replace('~<body[^>]*>~i', '$0' . $notice, $html, 1);
+            }
             echo renderCalendar($html, $events), '<!--pa-release:', basename(__DIR__), '-->';
             exit;
         }

@@ -12,7 +12,7 @@ jobs:
     # Only the preview fix from this exact main revision starts a preview automatically.
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.before == '32b1448150fdbb84cfc0be01bec61ec99c32b241')
+      (github.event_name == 'workflow_dispatch' || github.event.before == 'e34e379942aad4a80489c9865b03e22db880ac4a')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: onecom
@@ -43,6 +43,7 @@ jobs:
       - name: Publish read-only preview and verify calendar
         run: /usr/bin/python3 scripts/preview.py
         env:
+          DB_HOST_OVERRIDE: ${{ secrets.ONECOM_DB_HOST }}
           DB_USER: ${{ secrets.ONECOM_DB_USER }}
           DB_PASSWORD: ${{ secrets.ONECOM_DB_PASSWORD }}
           DB_NAME: ${{ secrets.ONECOM_DB_NAME }}
