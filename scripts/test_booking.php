@@ -14,7 +14,7 @@ function check($ok, $name) {
 function runCase($fields=[], $request=[], $deliver=true) {
     global $server, $form, $schema, $events, $count;
     return bookingResponse($request + $server, $fields + $form, $schema, $events,
-        fn($token) => $token === 'valid',
+        fn($token) => $token === 'valid', fn($event, $data) => 'saved',
         function($subject, $body, $reply) use (&$count, $deliver) {
             check(str_contains($subject, 'Kurs') && str_contains($body, 'Åsa') && $reply === 'test@example.org', 'mail');
             $count++;
@@ -33,8 +33,32 @@ check(runCase([], ['REQUEST_URI'=>'/anmalan/?eventid=7','QUERY_STRING'=>'eventid
 check(runCase([], ['REQUEST_URI'=>'/bokning/'])[1]['Location'] === CALENDAR, 'calendar');
 check($count === 0, 'unexpected mail');
 check(runCase()[2]['ok'], 'valid');
-check(runCase([], [], false)[0] === 502, 'mail failure');
+check(runCase([], [], false)[2]['ok'], 'mail failure');
 check(runCase([], ['HTTP_ACCEPT'=>'text/html'])[0] === 303, 'browser');
 $events[0]['start'] = '2000-01-01';
 check(isset(runCase()[2]['errors']['event']) && $count === 3, 'expired');
 echo "Booking checks passed\n";
+
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE events (' . str_replace("id,", "id INTEGER,", EVENT_COLUMNS) . ')');
+$db->exec("INSERT INTO events VALUES (537,'DISC &amp; test','&lt;img&gt;','2099-01-20','2099-01-21',
+    '09:00:00','16:00:00',2,'Online','100 kr','Test','123',2,0)");
+$db->exec('CREATE TABLE events_registrations (id INTEGER PRIMARY KEY, firstname, lastname, email,
+    address, zipcode, city, company, eventid INTEGER, phone, billingaddress, distributor, orgnumber,
+    date_reg, subscribed, deleted)');
+$db->exec('INSERT INTO events_registrations (id,eventid,deleted) VALUES (10,537,1)');
+$event = upcoming($db)[0];
+check($event['slug'] === 'event-537', 'id');
+check(str_contains(renderCalendar('__PA_list_sv_all__', [$event]), 'DISC &amp; test'), 'list');
+check(renderDetail('__PA_DESCRIPTION__', $event) === '&lt;img&gt;', 'escape');
+$data = $form + ['company'=>'Test', 'orgnumber'=>'', 'address'=>'A'];
+check(registerAttendee($db,$event,$data) === 'saved', 'save');
+check(registerAttendee($db,$event,$data) === 'duplicate', 'duplicate');
+check(registerAttendee($db,$event,['firstname'=>'B'] + $data) === 'full', 'capacity');
+check($db->query('SELECT billingaddress,distributor,address,deleted,subscribed FROM events_registrations WHERE id=11')->fetch(PDO::FETCH_NUM)
+    === ['Gatan 1','Annat','A',0,0], 'registration fields');
+$db->exec("UPDATE events SET date='2000-01-01'");
+check(registerAttendee($db,$event,$data) === 'changed' && !$db->inTransaction(), 'changed');
+check(!$db->query('SELECT COUNT(*) FROM events_registrations WHERE id=10 AND deleted<>1')->fetchColumn()
+    && (int)$db->query('SELECT COUNT(*) FROM events_registrations')->fetchColumn() === 2, 'history');
+echo "Database checks passed\n";
