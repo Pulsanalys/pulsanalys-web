@@ -31,11 +31,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Validate PHP booking with the Astro form schema
+        run: |
+          node --experimental-strip-types --input-type=module -e 'import {FIELDS,HONEYPOT} from "./worker/booking.ts"; console.log(JSON.stringify({fields:FIELDS,honeypot:HONEYPOT}))' > dist/booking-fields.json
+          php -l scripts/booking.php
+          php scripts/test_booking.php dist/booking-fields.json
       - run: sudo apt-get update -qq && sudo apt-get install -y python3-paramiko
       - name: Verify target and optionally upload
         run: /usr/bin/python3 scripts/onecom.py
         env:
           ACTION: ${{ inputs.publish && 'publish' || 'verify' }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           DB_HOST_OVERRIDE: ${{ secrets.ONECOM_DB_HOST }}
           DB_NAME: ${{ secrets.ONECOM_DB_NAME }}
           APPROVED_URL: ${{ vars.APPROVED_URL }}
@@ -44,4 +50,3 @@ jobs:
           KNOWN_HOST: ${{ secrets.SFTP_KNOWN_HOST }}
           LOGIN: ${{ secrets.SFTP_USER }}
           PASSWORD: ${{ secrets.SFTP_PASSWORD }}
-
